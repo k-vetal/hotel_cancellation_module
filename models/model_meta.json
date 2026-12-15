@@ -1,0 +1,17 @@
+{
+  "version": "v1.0",
+  "trained_at": "2026-12-12T21:56:41",
+  "trained_on": "Hotel Booking Demand (Kaggle), 119390 rows",
+  "params": {
+    "n_estimators": 100,
+    "max_depth": 5,
+    "scale_pos_weight": 2.0145008992805757
+  },
+  "metrics": {
+    "accuracy": 0.8727815063385533,
+    "precision": 0.7619411539931219,
+    "recall": 0.8965827338129496,
+    "f1": 0.8237967362115265,
+    "roc_auc": 0.9550761087180244
+  }
+}

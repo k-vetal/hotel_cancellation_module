@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+data/app.db
+models/*.pkl
+models/v*/
+models/current/
+.ipynb_checkpoints/
+*.log
+logs/
+*.out
+*.err
+data/app.db.bak-*
