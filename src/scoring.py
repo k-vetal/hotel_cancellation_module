@@ -15,7 +15,7 @@ from typing import Any
 
 import requests
 
-from src.database import now_iso
+from src.database import get_setting, now_iso
 
 RECOMMENDATIONS = {
     "Высокий": "Звонок гостю + запросить предоплату / предложить невозвратный тариф",
@@ -66,6 +66,22 @@ def recommendation_for(risk_level: str) -> str:
     return RECOMMENDATIONS.get(risk_level, RECOMMENDATIONS["Низкий"])
 
 
+def risk_level_for(conn, probability: float) -> str:
+    """Уровень риска по порогам из настроек оператора (settings.high_risk/medium_risk).
+
+    Модуль отдаёт risk_level по порогам по умолчанию (0.70/0.30), а администратор
+    может менять их в разделе «Настройки» — панель приводит бейджи, рекомендации
+    и задачи к актуальным порогам, чтобы не было рассогласования (CONTEXT.md, п.2.3).
+    """
+    high = float(get_setting(conn, "high_risk", "0.70") or 0.70)
+    medium = float(get_setting(conn, "medium_risk", "0.30") or 0.30)
+    if probability > high:
+        return "Высокий"
+    if probability > medium:
+        return "Средний"
+    return "Низкий"
+
+
 def _predict_batch(api_url: str, bookings: list[dict], timeout: int = 30) -> list[dict]:
     """POST /predict; ошибки сети/сервиса превращаем в RuntimeError для панели."""
     payload = [{"booking_id": b["booking_code"], "features": b["features"]} for b in bookings]
@@ -79,7 +95,7 @@ def _predict_batch(api_url: str, bookings: list[dict], timeout: int = 30) -> lis
 
 def _save(conn, row_id: int, prediction: dict, write_history: bool) -> None:
     """Сохраняет прогноз в bookings и (опционально) в историю пересчётов."""
-    risk_level = prediction["risk_level"]
+    risk_level = risk_level_for(conn, float(prediction["probability"]))
     conn.execute(
         "UPDATE bookings SET p_cancel=?, risk_level=?, model_version=?, risk_factors=?, "
         "recommendation=?, updated_at=? WHERE id=?",

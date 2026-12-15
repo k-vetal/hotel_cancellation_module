@@ -5,7 +5,9 @@ CONTEXT.md, п.8: > high_risk — звонок гостю + предоплата
 """
 from __future__ import annotations
 
-from src.database import get_setting, now_iso
+from datetime import datetime, timedelta, timezone
+
+from src.database import get_setting, now_iso, simulated_now
 
 TASK_BY_RISK = {"Высокий": "call", "Средний": "reminder"}
 TASK_TITLES = {
@@ -14,6 +16,29 @@ TASK_TITLES = {
     "offer_nonrefund": "Предложить невозвратный тариф",
 }
 TASK_RESULTS = ("confirmed", "canceled", "no_answer")
+TASK_RESULT_TITLES = {  # подписи для панели оператора
+    "confirmed": "Гость подтвердил бронь",
+    "canceled": "Гость отменил бронь",
+    "no_answer": "Не дозвонились",
+}
+
+
+def _due_at(conn, task_type: str, arrival_date: str | None) -> str:
+    """Срок задачи в симулированном времени (ISO-строка, как её сравнивает панель).
+
+    Звонок по высокому риску — на следующие симулированные сутки; напоминание —
+    за 7 дней до даты заезда, но не раньше текущего симулированного времени.
+    """
+    now_sim = simulated_now(conn)
+    if task_type == "reminder" and arrival_date:
+        try:
+            arrival = datetime.fromisoformat(str(arrival_date)).replace(
+                hour=12, tzinfo=timezone.utc)
+        except ValueError:
+            arrival = None
+        if arrival is not None:
+            return max(now_sim, arrival - timedelta(days=7)).isoformat(timespec="seconds")
+    return (now_sim + timedelta(hours=24)).isoformat(timespec="seconds")
 
 
 def ensure_tasks(conn) -> int:
@@ -21,7 +46,7 @@ def ensure_tasks(conn) -> int:
     high = float(get_setting(conn, "high_risk", "0.70") or 0.70)
     med = float(get_setting(conn, "medium_risk", "0.30") or 0.30)
     rows = conn.execute(
-        "SELECT id, p_cancel FROM bookings WHERE status IN ('new','confirmed') "
+        "SELECT id, p_cancel, arrival_date FROM bookings WHERE status IN ('new','confirmed') "
         "AND p_cancel IS NOT NULL").fetchall()
     created = 0
     for r in rows:
@@ -39,7 +64,8 @@ def ensure_tasks(conn) -> int:
             continue
         conn.execute(
             "INSERT INTO tasks (booking_id, task_type, due_at, status, created_at) "
-            "VALUES (?,?,date('now','+1 day'),'open',?)", (r["id"], task_type, now_iso()))
+            "VALUES (?,?,?,'open',?)",
+            (r["id"], task_type, _due_at(conn, task_type, r["arrival_date"]), now_iso()))
         created += 1
     conn.commit()
     return created

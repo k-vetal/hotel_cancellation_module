@@ -6,11 +6,13 @@
 Запуск: py run.py                        (поднимает ML-сервис и панель, открывает браузер)
         py -m streamlit run panel/app.py (если ML-сервис уже запущен отдельно)
 Логин: admin / admin123.
+Инструкция оператора: docs/operator_guide.md.
 """
 from __future__ import annotations
 
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -25,7 +27,8 @@ from src.database import (DEFAULTS, DEFAULT_CHANNELS, DEFAULT_TARIFFS, check_pas
 from src.generator import (ROOM_CATEGORIES, advance_bookings, generate_background,
                            run_demo_scenario)
 from src.scoring import prediction_history, rescore_booking, score_pending
-from src.tasks import TASK_RESULTS, TASK_TITLES, close_task, ensure_tasks
+from src.tasks import (TASK_RESULT_TITLES, TASK_RESULTS, TASK_TITLES, close_task,
+                       ensure_tasks)
 
 API = "http://127.0.0.1:8001"
 RISK_BADGE = {"Низкий": "🟢", "Средний": "🟡", "Высокий": "🔴"}
@@ -34,6 +37,14 @@ PAGES = ["Обзор", "Журнал заявок", "Очередь задач",
          "Аналитика модели", "Генератор данных", "Настройки"]
 ACTIVE_STATUSES = ("new", "confirmed")
 LABELED_STATUSES = ("canceled", "checked_in", "no_show")
+STATUS_TITLES = {  # подписи статусов для оператора (в БД — коды)
+    "new": "Новая",
+    "confirmed": "Подтверждена",
+    "canceled": "Отменена",
+    "checked_in": "Заехал",
+    "no_show": "Не заехал (no-show)",
+}
+OUTCOME_CHOICES = ("checked_in", "canceled", "no_show")  # варианты фиксации исхода
 
 st.set_page_config(page_title="Панель оператора · Ника", page_icon="🏨",
                    layout="wide", initial_sidebar_state="expanded")
@@ -72,6 +83,16 @@ def api_status_text(health: dict | None) -> str:
     """Единый текст статуса ML-сервиса для сайдбара и экрана входа."""
     return (f"🟢 ML-сервис доступен · модель {health.get('model_version')}"
             if health else "🔴 ML-сервис недоступен")
+
+
+def fmt_due(value) -> str:
+    """Срок задачи в человекочитаемом виде: ISO -> «дд.мм ЧЧ:ММ»."""
+    if not value or str(value) in ("None", "nan"):
+        return "—"
+    try:
+        return datetime.fromisoformat(str(value)).strftime("%d.%m %H:%M")
+    except ValueError:
+        return str(value)
 
 
 
@@ -146,6 +167,15 @@ with st.sidebar:
         st.error("ML-сервис недоступен")
         st.caption("Запустите `py run.py` — он поднимет API и панель.")
     page = st.radio("Разделы", PAGES, key="nav_page")
+    with st.expander("📖 Сценарий работы"):
+        st.markdown(
+            "1. **Обзор** → «🎬 Демо-сценарий» — создать заявки.\n"
+            "2. «🎯 Рассчитать прогноз» — модель проставит риск отмены.\n"
+            "3. «📋 Сформировать задачи» — звонки и напоминания.\n"
+            "4. **Журнал заявок** — разобрать 🔴 заявки: решение и исход.\n"
+            "5. **Очередь задач** — закрыть задачу результатом звонка.\n"
+            "6. **Аналитика модели** → «🚀 Запустить дообучение».\n\n"
+            "Подробно — `docs/operator_guide.md`.")
     st.divider()
     st.caption(f"👤 {user}")
     if st.button("Выйти", width="stretch"):
@@ -210,7 +240,8 @@ if page == "Обзор":
         resp = api_call("/retrain", "POST", timeout=15)
         if resp and resp.get("task_id"):
             st.session_state.retrain_task = resp["task_id"]
-            flash.append(f"дообучение запущено (задача {resp['task_id'][:8]}…)")
+            flash.append(f"дообучение запущено (задача {resp['task_id'][:8]}…; "
+                         "статус — «Аналитика модели» → «Дообучение»)")
         else:
             flash.append("дообучение не запущено: ML-сервис недоступен")
 
@@ -219,21 +250,30 @@ if page == "Обзор":
 
     # Подсказка «что делать дальше» — по фактическому состоянию данных
     st.subheader("Что делать дальше")
-    steps: list[str] = []
+    unscored_active = sql_count(conn, "SELECT COUNT(*) FROM bookings WHERE p_cancel IS NULL "
+                                      "AND status IN (?,?)", ACTIVE_STATUSES)
+    scored_active = sql_count(conn, "SELECT COUNT(*) FROM bookings WHERE p_cancel IS NOT NULL "
+                                    "AND status IN (?,?)", ACTIVE_STATUSES)
+    todo: list[str] = []
     if total == 0:
-        steps.append("**1.** Нажмите «Демо-сценарий» — появятся заявки.")
-    if sql_count(conn, "SELECT COUNT(*) FROM bookings WHERE p_cancel IS NULL") > 0:
-        steps.append("**2.** Нажмите «Рассчитать прогноз» — модель проставит риск отмены.")
-    if open_tasks == 0:
-        steps.append("**3.** Нажмите «Сформировать задачи» — модуль разложит звонки "
-                     "и напоминания по порогам риска.")
+        todo.append("Нажмите «🎬 Демо-сценарий» — появятся заявки.")
+    if unscored_active > 0:
+        todo.append("Нажмите «🎯 Рассчитать прогноз» — модель проставит риск отмены "
+                    f"для новых заявок (сейчас без прогноза: {unscored_active}).")
+    if open_tasks == 0 and scored_active > 0:
+        todo.append("Нажмите «📋 Сформировать задачи» — модуль разложит звонки "
+                    "и напоминания по порогам риска.")
     if labeled < 100:
-        steps.append(f"**4.** Зафиксируйте исходы в карточке заявки (сейчас {labeled}; "
-                     "для дообучения без baseline нужно ≥100).")
-    if not steps:
-        steps.append("Всё готово: заявки оценены, задачи сформированы, история исходов "
-                     "накоплена — можно запускать дообучение.")
-    steps.append("Порядок сквозной демонстрации и описание разделов — в `README.md`.")
+        todo.append(f"Зафиксируйте исходы в карточке заявки (**Журнал заявок** → "
+                    f"«Фиксация исхода»; сейчас {labeled}; для дообучения без baseline "
+                    "нужно ≥100, с baseline — ≥20).")
+    if todo:
+        steps = [f"**{i}.** {text}" for i, text in enumerate(todo, 1)]
+    else:
+        steps = ["Всё готово: заявки оценены, задачи сформированы, история исходов "
+                 "накоплена — можно запускать дообучение."]
+    steps.append("Подробный порядок действий — в `docs/operator_guide.md`; "
+                 "краткое описание разделов — в `README.md`.")
     st.markdown("\n\n".join(steps))
 
     # Мини-график: сколько высокорисковых заявок приходит по каждому каналу
@@ -277,8 +317,9 @@ elif page == "Журнал заявок":
     j1.metric("Всего заявок", len(df), help="Вся история заявок в базе")
     j2.metric("С прогнозом", int(df["p_cancel"].notna().sum()),
               help="Заявки, для которых модель рассчитала риск")
-    j3.metric("Высокий риск", int((df["p_cancel"].fillna(0) > kpi_thr).sum()),
-              help=f"Вероятность отмены выше {kpi_thr:.2f} (по всем статусам)")
+    j3.metric("Высокий риск", int((df.loc[active_mask, "p_cancel"].fillna(0) > kpi_thr).sum()),
+              help=f"Активные заявки (new/confirmed) с вероятностью отмены выше "
+                   f"{kpi_thr:.2f} — те же цифры, что на «Обзоре»")
     j4.metric("Сумма активных, ₽", f"{active_sum:.0f}",
               help="ADR × ночей × курс по заявкам в статусах new и confirmed")
 
@@ -288,6 +329,7 @@ elif page == "Журнал заявок":
                         key="f_channel", placeholder="все каналы")
     stt = f2.multiselect("Статус", sorted(df["status"].dropna().unique().tolist()),
                          default=[s for s in ACTIVE_STATUSES if s in set(df["status"])],
+                         format_func=lambda s: STATUS_TITLES.get(s, s),
                          key="f_status", help="По умолчанию выбраны активные заявки")
     cats = f3.multiselect("Категория номера",
                           sorted(df["room_category"].dropna().unique().tolist()),
@@ -321,7 +363,7 @@ elif page == "Журнал заявок":
         "Категория": view["room_category"],
         "Заезд": view["arrival_date"],
         "Ночей": view["nights"],
-        "Статус": view["status"],
+        "Статус": view["status"].map(lambda s: STATUS_TITLES.get(s, s)),
         "Сумма, ₽": (view["adr"].fillna(0) * view["nights"].fillna(0) * rate).round(0),
         "Риск": [f"{RISK_BADGE.get(r, '⚪')} {p:.2f}" if pd.notna(p) else "—"
                  for r, p in zip(view["risk_level"], view["p_cancel"])],
@@ -340,6 +382,8 @@ elif page == "Журнал заявок":
     # ---------- Карточка заявки ----------
     st.divider()
     st.subheader("Карточка заявки")
+    if st.session_state.get("card_flash"):
+        st.success(st.session_state.pop("card_flash"))
     sel = st.selectbox("Заявка", table["Код"].tolist())
     row = df[df["booking_code"] == sel].iloc[0]
     p_val = row["p_cancel"]
@@ -349,7 +393,7 @@ elif page == "Журнал заявок":
     k2.metric("Уровень риска",
               f"{RISK_BADGE.get(row['risk_level'], '⚪')} {row['risk_level'] or '—'}")
     k3.metric("Сумма", f"{(row['adr'] or 0) * (row['nights'] or 0) * rate:.0f} ₽")
-    k4.metric("Статус", row["status"])
+    k4.metric("Статус", STATUS_TITLES.get(row["status"], row["status"]))
     st.caption(f"{row['channel']} · {row['room_category']} · заезд {row['arrival_date']} — "
                f"выезд {row['departure_date']} · гостей: {guests} · "
                f"модель: {row['model_version'] or '—'}")
@@ -402,25 +446,37 @@ elif page == "Журнал заявок":
             st.caption("Пересчётов ещё не было.")
 
     with st.expander("Действия администратора (замкнутый контур)"):
+        followed_mark = {1: "да", 0: "нет"}.get(row["admin_followed"], "—")
+        st.caption(f"Уже зафиксировано: решение — **{row['admin_action'] or 'нет'}** · "
+                   f"следовал рекомендации — **{followed_mark}**")
         action = st.selectbox("Решение", ["Подтвердить", "Запросить предоплату",
                                           "Предложить невозвратный тариф", "Отклонить"])
         followed = st.checkbox("Следовал рекомендации модуля")
         if st.button("Зафиксировать решение"):
             new_status = {"Подтвердить": "confirmed", "Отклонить": "canceled"}.get(
                 action, row["status"])
+            outcome_at = (now_iso() if action == "Отклонить"
+                          else row["outcome_at"])  # отказ оператора = исход «отменена»
             conn.execute("UPDATE bookings SET admin_action=?, admin_followed=?, status=?, "
-                         "updated_at=? WHERE booking_code=?",
-                         (action, int(followed), new_status, now_iso(), sel))
+                         "outcome_at=?, updated_at=? WHERE booking_code=?",
+                         (action, int(followed), new_status, outcome_at, now_iso(), sel))
             conn.commit()
+            st.session_state.card_flash = (
+                f"Решение «{action}» зафиксировано · статус заявки: "
+                f"{STATUS_TITLES.get(new_status, new_status)}")
             st.rerun()
 
     with st.expander("Фиксация исхода (обучающий пример)"):
-        outcome = st.selectbox("Исход", ["checked_in", "canceled", "no_show"])
+        outcome = st.selectbox("Исход", list(OUTCOME_CHOICES),
+                               format_func=lambda s: STATUS_TITLES.get(s, s))
         if st.button("Сохранить исход"):
             conn.execute("UPDATE bookings SET status=?, outcome_at=?, updated_at=? "
                          "WHERE booking_code=?", (outcome, now_iso(), now_iso(), sel))
             conn.commit()
-            st.success("Исход зафиксирован — заявка стала обучающим примером.")
+            st.session_state.card_flash = (
+                f"Исход зафиксирован: {STATUS_TITLES.get(outcome, outcome)} — "
+                "заявка стала обучающим примером.")
+            st.rerun()
 
     with st.expander("Поля брони (признаки модели)"):
         fields = ["hotel", "lead_time", "stays_in_weekend_nights", "stays_in_week_nights",
@@ -463,6 +519,11 @@ elif page == "Очередь задач":
     m3.metric("Напоминаний", int((open_tasks["task_type"] == "reminder").sum()))
     m4.metric("Просрочено", int(open_tasks["overdue"].sum()),
               help=f"Срок наступил до {sim_now:%d.%m.%Y %H:%M} (симулированное время)")
+    sim_speed = float(get_setting(conn, "sim_speed", "1800") or 1800)
+    st.caption(f"Симулированные часы стенда: **{sim_now:%d.%m.%Y %H:%M}** "
+               f"(1 реальная секунда ≈ {sim_speed / 3600:.2f} симулированного часа; "
+               "скорость меняется в «Настройках»). Задача считается просроченной, "
+               "если её срок наступил раньше этого времени.")
 
     if open_tasks.empty:
         st.success("Все задачи закрыты — очередь пуста.")
@@ -489,7 +550,7 @@ elif page == "Очередь задач":
                 "Тип": view_tasks["task_type"].map(TASK_TITLES),
                 "Риск": view_tasks["p_cancel"].map(
                     lambda v: f"{v:.2f}" if pd.notna(v) else "—"),
-                "Срок": view_tasks["due_at"],
+                "Срок": view_tasks["due_at"].map(fmt_due),
                 "Статус срока": view_tasks["overdue"].map({True: "⚠ просрочено", False: ""}),
             })
             show_table(show)
@@ -500,7 +561,11 @@ elif page == "Очередь задач":
                    for _, r in open_tasks.iterrows()]
         choice = st.selectbox("Задача", choices)
         task_id = int(choice.split("·")[0].strip().lstrip("#"))
-        result = st.radio("Результат", list(TASK_RESULTS), horizontal=True)
+        result = st.radio("Результат", list(TASK_RESULTS), horizontal=True,
+                          format_func=lambda r: TASK_RESULT_TITLES.get(r, r),
+                          help="«Гость отменил бронь» переведёт заявку в статус "
+                               "«Отменена» и закроет её остальные задачи; «Гость подтвердил "
+                               "бронь» подтвердит новую заявку.")
         if st.button("Закрыть задачу"):
             close_task(conn, task_id, result)
             st.rerun()
@@ -510,7 +575,15 @@ elif page == "Очередь задач":
         if closed.empty:
             st.caption("Пока пусто")
         else:
-            show_table(closed[["id", "booking_code", "task_type", "result", "due_at"]])
+            show_table(pd.DataFrame({
+                "№": closed["id"],
+                "Заявка": closed["booking_code"],
+                "Гость": closed["guest_name"],
+                "Тип": closed["task_type"].map(lambda t: TASK_TITLES.get(t, t)),
+                "Результат": closed["result"].map(
+                    lambda r: TASK_RESULT_TITLES.get(r, r)),
+                "Срок": closed["due_at"].map(fmt_due),
+            }))
 
 elif page == "Ожидаемая загрузка":
     st.header("Ожидаемая загрузка и решение о сверхпродаже")
@@ -522,7 +595,9 @@ elif page == "Ожидаемая загрузка":
             "- **Подтверждено** — заявки, которые администратор уже подтвердил.\n"
             "- **Ожидается** — сумма вероятностей заезда: подтверждённые + new × (1 − риск).\n"
             "- **Свободно** — остаток номерного фонда на дату; отрицательное значение "
-            "означает вероятный дефицит и повод продавать больше (сверхпродажа).")
+            "означает вероятный дефицит и повод продавать больше (сверхпродажа).\n"
+            "- **Заявки без прогноза** считаются с вероятностью заезда 50 % — "
+            "нажмите «Рассчитать прогноз», чтобы уточнить расчёт.")
     rows = conn.execute(
         "SELECT arrival_date, p_cancel, status FROM bookings "
         "WHERE status IN ('new','confirmed') ORDER BY arrival_date").fetchall()
@@ -531,6 +606,11 @@ elif page == "Ожидаемая загрузка":
         st.info("Нет активных заявок для расчёта.")
         st.stop()
 
+    unscored = int(data["p_cancel"].isna().sum())
+    if unscored:
+        st.warning(f"Без прогноза: {unscored} активных заявок — для них принято "
+                   "нейтральное значение риска 0.5. Нажмите «Рассчитать прогноз» "
+                   "(«Обзор» или «Журнал заявок»), чтобы уточнить расчёт.")
     data["p"] = data["p_cancel"].fillna(0.5).clip(0, 1)
     data["confirmed"] = (data["status"] == "confirmed").astype(float)
     data["expected"] = data["confirmed"] + (1 - data["confirmed"]) * (1 - data["p"])
@@ -598,15 +678,20 @@ elif page == "Аналитика модели":
         labeled = sql_count(conn, "SELECT COUNT(*) FROM bookings WHERE status IN (?,?,?)",
                             LABELED_STATUSES)
         total = sql_count(conn, "SELECT COUNT(*) FROM bookings")
+        fb_thr = float(get_setting(conn, "high_risk", "0.70") or 0.70)
         followed = sql_count(conn, "SELECT COUNT(*) FROM bookings WHERE admin_followed=1")
         saved = sql_count(conn, "SELECT COUNT(*) FROM bookings WHERE admin_followed=1 "
-                                "AND status='checked_in'")
+                                "AND status='checked_in' AND p_cancel > ?", (fb_thr,))
         b1, b2, b3, b4 = st.columns(4)
         b1.metric("Всего заявок", total)
-        b2.metric("Размеченных исходов", labeled, help="canceled / checked_in / no_show")
-        b3.metric("Решений по рекомендации", followed)
-        b4.metric("Заехали после рекомендации", saved,
-                  help="Высокорисковые брони, сохранённые действием администратора")
+        b2.metric("Размеченных исходов", labeled,
+                  help="Заявки с исходом canceled / checked_in / no_show — "
+                       "обучающие примеры для дообучения")
+        b3.metric("Решений по рекомендации", followed,
+                  help="Сколько раз оператор отметил «Следовал рекомендации модуля»")
+        b4.metric("Сохранено высокорисковых", saved,
+                  help=f"Заявки с риском выше {fb_thr:.2f}, где оператор следовал "
+                       "рекомендации и гость заехал (бизнес-эффект модуля)")
 
         st.subheader("Качество по неделям дообучения")
         mdf = pd.DataFrame([dict(r) for r in conn.execute(
@@ -688,9 +773,12 @@ elif page == "Аналитика модели":
             show_table(vdf.drop(columns=["is_current"]))
 elif page == "Генератор данных":
     st.header("Генератор синтетических заявок")
+    sim_speed = float(get_setting(conn, "sim_speed", "1800") or 1800)
     st.caption("Признаки генерируются в шкале датасета Hotel Booking Demand; "
                "рублёвый слой — только отображение (ADR × курс). Демо-стенд живёт "
-               "в ускоренном времени: одна реальная секунда ≈ полчаса отеля.")
+               "в ускоренном времени: 1 реальная секунда ≈ "
+               f"{sim_speed / 3600:.2f} симулированного часа "
+               "(скорость меняется в «Настройках»).")
     offset = float(get_setting(conn, "sim_offset_hours", "0") or 0)
     g1, g2, g3 = st.columns(3)
     g1.metric("Симулированные дата/время", f"{simulated_now(conn):%d.%m.%Y %H:%M}")
@@ -802,17 +890,21 @@ elif page == "Настройки":
                        "к значениям по умолчанию.")
             st.rerun()
         if save:
-            set_setting(conn, "high_risk", f"{high:.2f}")
-            set_setting(conn, "medium_risk", f"{med:.2f}")
-            set_setting(conn, "ruble_rate", f"{rate:.1f}")
-            set_setting(conn, "gen_interval_sec", str(int(interval)))
-            set_setting(conn, "gen_batch", str(int(batch)))
-            set_setting(conn, "sim_speed", str(int(speed)))
-            set_json_setting(conn, "tariffs_json", tariffs)
-            set_json_setting(conn, "channels_json", channels or DEFAULT_CHANNELS)
-            conn.commit()  # без commit изменения откатятся при conn.close()
-            st.success("Настройки сохранены: применяются к новым заявкам, задачам "
-                       "и отображению сумм.")
+            if med >= high:
+                st.error("Порог среднего риска должен быть строго меньше порога высокого "
+                         "риска — настройки не сохранены. Разведите пороги и повторите.")
+            else:
+                set_setting(conn, "high_risk", f"{high:.2f}")
+                set_setting(conn, "medium_risk", f"{med:.2f}")
+                set_setting(conn, "ruble_rate", f"{rate:.1f}")
+                set_setting(conn, "gen_interval_sec", str(int(interval)))
+                set_setting(conn, "gen_batch", str(int(batch)))
+                set_setting(conn, "sim_speed", str(int(speed)))
+                set_json_setting(conn, "tariffs_json", tariffs)
+                set_json_setting(conn, "channels_json", channels or DEFAULT_CHANNELS)
+                conn.commit()  # без commit изменения откатятся при conn.close()
+                st.success("Настройки сохранены: применяются к новым заявкам, задачам "
+                           "и отображению сумм.")
 
 conn.close()
 
