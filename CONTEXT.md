@@ -95,7 +95,7 @@ REST-обертка + демонстрационная панель операт
 ## 4. Контракт признаков модели
 
 Единственный источник истины по набору и порядку признаков — `models/feature_columns.pkl`
-(создается при экспорте из ноутбука, см. `scripts/export_from_notebook.py`).
+(создается при обучении, см. `notebooks/train_v1.ipynb` / `src/train.py`; историческая справка — `scripts/export_from_notebook.py`).
 
 Входные поля заявки (панель/генератор → API), имена совпадают с колонками датасета:
 
@@ -253,6 +253,12 @@ previous_cancellations, is_repeated_guest; итоговая доля отмен 
 - [x] Пороги риска из «Настроек» применяются при сохранении прогноза
       (src/scoring.risk_level_for) — бейджи/рекомендации/задачи не рассогласованы
 - [x] Публикация проекта в публичном GitHub-репозитории k-vetal/hotel_cancellation_module
+- [x] Воспроизводимое обучение v1.0: notebooks/train_v1.ipynb + src/train.py
+      (полный датасет Kaggle, md5 5bf588c5a949443e021fb7c847d31b27; очистка от утечек,
+      энкодеры только на train, метрики из y_test; тесты tests/test_train.py).
+      Контрольный прогон на полном датасете (split 80/20, seed 42, spw 1.6997):
+      Accuracy 0.8599 · Precision 0.7861 · Recall 0.8540 · F1 0.8187 · ROC-AUC 0.9421.
+      Артефакты пишутся в models_repro/; активная модель в models/ не заменялась.
 - [ ] На согласование с автором: в label_encoders.pkl нет класса reserved_room_type="B",
       а генератор назначает «B» категории «Стандарт с двуспальной кроватью» — энкодер
       штатно подменяет её на «A» с WARNING (п.2.8), т.е. ~20% синтетики скорится как «A».
@@ -273,8 +279,9 @@ previous_cancellations, is_repeated_guest; итоговая доля отмен 
 ## 12. Чек-лист запуска
 
 1. `pip install -r requirements.txt` (или `py run.py --install`).
-2. Выполнить в Jupyter-ноутбуке ячейку из `scripts/export_from_notebook.py`
-   (сохранит feature_columns.pkl + model_meta.json), перенести pkl-файлы в `models/`.
+2. Артефакты модели: либо готовые в `models/`, либо воспроизвести обучение —
+   `py -m src.train --out models --backup` или `notebooks/train_v1.ipynb`
+   (нужен `data/raw/hotel_bookings.csv`; ноутбук скачает зеркало сам).
 3. `py run.py --check` — убедиться, что пакеты, артефакты модели и БД на месте.
 4. `py run.py` — поднимает ML-сервис (:8001) и панель (:8501), база создаётся
    автоматически при первом запуске; логин admin/admin123. Остановка — Ctrl+C.

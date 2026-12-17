@@ -11,3 +11,5 @@ logs/
 *.out
 *.err
 data/app.db.bak-*
+data/raw/
+models_repro/

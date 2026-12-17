@@ -1,6 +1,6 @@
 """Тесты модуля: детерминизм, неизвестные категории, отсутствующие поля.
 
-Требуют наличия обученных артефактов в models/ (см. scripts/export_from_notebook.py).
+Требуют наличия обученных артефактов в models/ (обучение: notebooks/train_v1.ipynb / src/train.py).
 """
 import pytest
 from src.predictor import CancellationPredictor, HIGH_RISK, MED_RISK

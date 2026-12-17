@@ -127,6 +127,46 @@ py scripts/seed_history.py 120      # затем «Запустить дообу
 `scripts/_api_check.py` (эндпоинты и SHAP), `scripts/_panel_smoke.py` (панель через
 `streamlit.testing.AppTest`), `scripts/_db_state.py` (состояние БД).
 
+## Обучение модели с нуля (воспроизводимо)
+
+Модель v1.0 обучается на открытом датасете Kaggle **Hotel Booking Demand**
+(119 390 бронирований, 32 колонки, ~37 % отмен). Файл кладётся в
+`data/raw/hotel_bookings.csv`; публичное зеркало того же файла — TidyTuesday 2020-02-11,
+md5 `5bf588c5a949443e021fb7c847d31b27` (ноутбук скачает его сам, если файла нет).
+Датасет в репозиторий не коммитится.
+
+Два равнозначных способа (общий конвейер — `src/train.py`):
+
+```bash
+py -m src.train                          # полный датасет -> models_repro/
+py -m src.train --out models --backup    # заменить активную модель (старые файлы в models/v1.0-backup_*)
+py -m src.train --resort-only            # вариант: только Resort Hotel (40 060 строк)
+```
+
+```bash
+pip install notebook                     # для Jupyter-ноутбука
+jupyter notebook notebooks/train_v1.ipynb
+```
+
+Этапы: очистка (удаление утечек `reservation_status`, `reservation_status_date` и
+`company`; пропуски `children`→0, `country`→`'PRT'`, `agent`→`'0'`), инженерия
+(`total_guests`, `total_nights`), стратифицированный сплит 80/20 (`random_state=42`),
+`LabelEncoder` только на train, XGBoost (`n_estimators=100`, `max_depth=5`,
+`scale_pos_weight = n_neg / n_pos`), метрики считаются из `y_test`, сохранение 4
+артефактов (`xgb_model.pkl`, `label_encoders.pkl`, `feature_columns.pkl`,
+`model_meta.json`).
+
+Контрольный прогон на полном датасете (md5 `5bf588c5a949443e021fb7c847d31b27`,
+train 95 512 / test 23 878, `scale_pos_weight = 1.6997`):
+
+| Accuracy | Precision | Recall | F1 | ROC-AUC |
+|---|---|---|---|---|
+| 0.8599 | 0.7861 | 0.8540 | 0.8187 | 0.9421 |
+
+По умолчанию артефакты пишутся в `models_repro/` — активная модель стенда в `models/`
+не перезаписывается. Конвейер обучения покрыт тестами `tests/test_train.py` (очистка,
+признаки, энкодеры, метрики, сквозной прогон на синтетическом CSV).
+
 ## Важно
 
 Полный контекст проекта, решения и правила — в файле `CONTEXT.md` (читать первым).
