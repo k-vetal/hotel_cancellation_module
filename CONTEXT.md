@@ -272,6 +272,13 @@ previous_cancellations, is_repeated_guest; итоговая доля отмен 
       (в label_encoders.pkl не было reserved_room_type="B" и был только Resort Hotel,
       из-за чего ~20% синтетики скорилось как «A» с WARNING) снято — в новых
       энкодерах есть класс 'B' и оба типа отеля. Генератор менять не потребовалось.
+- [x] Багфикс дообучения при наличии baseline-CSV: `load_baseline()` в src/retrain.py
+      (колонка `is_canceled` → `label`, очистка через src.train.clean_raw, ValueError без
+      колонки-метки, None при отсутствии файла); регрессия — tests/test_retrain.py.
+      Проверено на копии стенда: seed_history 120 → дообучение 16 с, v3 ROC-AUC 0.9406
+      < 0.9421 → rejected, активна v1.0. Полный прогон pytest — 19 passed.
+- [x] Сценарий защиты ВКР на 5 минут: docs/defense_5min.md (хронометраж, дословная речь,
+      9 слайдов, Q&A, план Б, шпаргалка цифр); ссылки — README и §7.7 operator_guide.
 
 ## 11. Правила кодирования для агента
 
