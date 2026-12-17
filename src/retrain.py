@@ -27,6 +27,7 @@ from xgboost import XGBClassifier
 from src.database import connect, iso_week, now_iso
 from src.predictor import CancellationPredictor, engineer_features
 from src.scoring import features_from_row
+from src.train import clean_raw
 
 ROOT = Path(__file__).resolve().parent.parent
 MODELS_DIR = ROOT / "models"
@@ -47,6 +48,25 @@ def collect_labeled() -> pd.DataFrame:
     df = pd.DataFrame([dict(r) for r in rows])
     if not df.empty:
         df["label"] = df["label"].astype(int)
+    return df
+
+
+def load_baseline(csv_path: Path | None = None) -> pd.DataFrame | None:
+    """Baseline-датасет: очистка как в src.train и целевая колонка `label`.
+
+    CSV Kaggle содержит метку `is_canceled` и пропуски children/country/agent,
+    поэтому перед смесью с исходами отеля строки проходят тот же `clean_raw`,
+    что и при обучении v1.0 (утечки удаляются, пропуски заполняются по контракту).
+    """
+    path = Path(csv_path) if csv_path is not None else BASELINE_CSV
+    if not path.exists():
+        return None
+    df = pd.read_csv(path)
+    if "label" not in df.columns:
+        if "is_canceled" not in df.columns:
+            raise ValueError("В baseline-датасете нет колонки 'is_canceled' (или 'label')")
+        df = clean_raw(df)
+        df["label"] = df["is_canceled"].astype(int)
     return df
 
 
@@ -134,9 +154,7 @@ def _retrain_job() -> dict:
     X_hotel, y_hotel = prepare_xy(hotel_df, predictor.feature_order,
                                   predictor.encoders, from_db=True)
 
-    baseline = None
-    if BASELINE_CSV.exists():
-        baseline = pd.read_csv(BASELINE_CSV)
+    baseline = load_baseline()
 
     if baseline is not None and not baseline.empty:
         X_base, y_base = prepare_xy(baseline, predictor.feature_order, predictor.encoders)
