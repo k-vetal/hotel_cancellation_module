@@ -1,0 +1,39 @@
+%% Диаграмма последовательностей: расчёт прогноза и SHAP. Стиль: docs/diagrams/STYLE.md
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial, sans-serif","fontSize":"13px","actorBkg":"#dbe9f6","actorBorder":"#2f5d8a","actorTextColor":"#12263a","actorLineColor":"#7a8794","signalColor":"#54657a","signalTextColor":"#1b2a3a","labelBoxBkgColor":"#e8f1fb","labelBoxBorderColor":"#2f5d8a","labelTextColor":"#12263a","loopTextColor":"#1b2a3a","noteBkgColor":"#fffbe6","noteBorderColor":"#c9b458","noteTextColor":"#4a3b00","activationBkgColor":"#eaf5ea","activationBorderColor":"#3f7d3f","sequenceNumberColor":"#ffffff"},"sequence":{"mirrorActors":false,"wrap":true,"width":175,"useMaxWidth":true}}}%%
+sequenceDiagram
+    actor Op as 👤 Оператор
+    participant UI as Панель<br/>panel/app.py
+    participant Sc as Скоринг<br/>src/scoring.py
+    participant API as ML-сервис<br/>app/main.py
+    participant Pred as Predictor<br/>src/predictor.py
+    participant Shap as SHAP<br/>TreeExplainer
+    participant DB as SQLite<br/>data/app.db
+
+    Op->>UI: «Пересчитать риск» в карточке заявки
+    UI->>Sc: rescore_booking(conn, API_URL, booking_code)
+    Sc->>DB: SELECT * FROM bookings WHERE booking_code=?
+    DB-->>Sc: row
+    Sc->>Sc: features_from_row(row) → 20 признаков<br/>(маппинг колонок БД в имена датасета)
+    Sc->>API: POST /predict [{booking_id: booking_code, features}]
+    activate API
+    API->>Pred: predict([features])
+    activate Pred
+    Pred->>Pred: _to_frame(): engineer_features()<br/>+ reindex(feature_columns, fill_value=0)
+    Pred->>Pred: LabelEncoder.transform()<br/>неизвестная категория → classes_[0] + WARNING
+    Pred->>Pred: model.predict_proba() → probability, risk_level
+    Pred-->>API: [{probability, risk_level, model_version}]
+    deactivate Pred
+    opt len(items) == 1 — локальное объяснение
+        API->>Pred: top_factors_local(features)
+        Pred->>Shap: shap_values(X)
+        Shap-->>Pred: вклады признаков
+        Pred-->>API: топ-5 локальных факторов
+    end
+    Note over API: для батча N > 1 — top_factors_global()<br/>(глобальная важность признаков модели)
+    API-->>Sc: 200 OK [{booking_id, probability, risk_level,<br/>model_version, top_factors}]
+    deactivate API
+    Sc->>Sc: risk_level_for(conn, probability) — пороги settings<br/>recommendation_for(risk_level)
+    Sc->>DB: UPDATE bookings SET p_cancel, risk_level, model_version,<br/>risk_factors, recommendation, updated_at<br/>INSERT INTO predictions — история пересчётов
+    Sc-->>UI: p_cancel, risk_level, model_version, risk_factors, recommendation
+    UI-->>Op: бейдж риска, рекомендация, SHAP-факторы, история
+    Note over UI,Sc: Фоновый скоринг score_pending() оценивает заявки с p_cancel IS NULL<br/>батчем (write_history=False, до 200 заявок за вызов)

@@ -1,0 +1,18 @@
+%% Диаграмма деятельности: воспроизводимое обучение базовой модели v1.0 (UML activity). Стиль: docs/diagrams/STYLE.md
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial, sans-serif","fontSize":"14px","primaryColor":"#eef4fb","primaryTextColor":"#1b2a3a","primaryBorderColor":"#2f5d8a","lineColor":"#54657a","secondaryColor":"#fdf3e2","tertiaryColor":"#eaf5ea","clusterBkg":"#f7fafc","clusterBorder":"#9db4c8","edgeLabelBackground":"#ffffff"},"flowchart":{"curve":"linear","nodeSpacing":42,"rankSpacing":46,"padding":10,"wrappingWidth":360,"useMaxWidth":true}}}%%
+flowchart TB
+    Start((●)):::terminal --> A["data/raw/hotel_bookings.csv<br/>Hotel Booking Demand: 119 390 строк × 32 колонки<br/>md5 5bf588c5a949443e021fb7c847d31b27"]
+    A --> B["clean_raw(df, resort_only)<br/>drop: reservation_status, reservation_status_date (утечки), company (>94% пропусков)<br/>children → 0 · country → 'PRT' · agent → '240.0' / '0'<br/>engineer_features: total_guests = adults + children + babies,<br/>total_nights = weekend + week nights"]
+    B --> C["build_features(): X строго в порядке FEATURE_ORDER (22 признака)<br/>y = is_canceled"]
+    C --> D["train_test_split(test_size=0.2, stratify=y, random_state=42)"]
+    D --> E["fit_encoders(): 8 категориальных колонок<br/>LabelEncoder fit ТОЛЬКО на train<br/>незнакомые категории теста → classes_[0]"]
+    D --> F["train_xgb(): XGBClassifier<br/>n_estimators=100 · max_depth=5<br/>scale_pos_weight = n_neg / n_pos · eval_metric=logloss<br/>random_state=42"]
+    E --> F
+    F --> G["evaluate(): accuracy, precision, recall, f1, roc_auc<br/>confusion_matrix, threshold = 0.5"]
+    G --> H["build_meta(): версия v1.0, trained_at, датасет + md5,<br/>сплит, параметры, метрики, top-5 features, версии библиотек"]
+    H --> I["save_artifacts(): xgb_model.pkl, label_encoders.pkl,<br/>feature_columns.pkl, model_meta.json<br/>по умолчанию models_repro/, с --out models --backup — бэкап старой модели"]
+    I --> End((◉)):::terminal
+
+    classDef decision fill:#fff8e1,stroke:#b58900,color:#3b2f00
+    classDef terminal fill:#eceff1,stroke:#54657a,color:#1b2a3a
+    class Start,End terminal

@@ -1,0 +1,29 @@
+%% Диаграмма состояний: жизненный цикл заявки на бронирование (UML state machine). Стиль: docs/diagrams/STYLE.md
+%%{init: {"theme":"base","fontFamily":"Segoe UI, Arial, sans-serif","themeVariables":{"fontFamily":"Segoe UI, Arial, sans-serif","fontSize":"14px","primaryColor":"#eef4fb","primaryTextColor":"#1b2a3a","primaryBorderColor":"#2f5d8a","lineColor":"#54657a","secondaryColor":"#fdf3e2","tertiaryColor":"#eaf5ea","noteBkgColor":"#fffbe6","noteBorderColor":"#c9b458","noteTextColor":"#4a3b00"},"flowchart":{"curve":"linear","nodeSpacing":40,"rankSpacing":55,"useMaxWidth":true}}}%%
+stateDiagram-v2
+    direction TB
+    state "Активная заявка" as Active {
+        [*] --> new: insert_booking()
+        new --> confirmed: «Подтвердить» / задача confirmed
+    }
+
+    Active --> canceled: «Отклонить» / задача canceled / план. отмена
+    Active --> checked_in: фиксация исхода checked_in
+    Active --> no_show: фиксация исхода no_show
+
+    state EndJoin <<join>>
+    canceled --> EndJoin
+    checked_in --> EndJoin
+    no_show --> EndJoin
+    EndJoin --> [*]
+
+    note right of canceled
+        canceled/no_show → 1
+        checked_in → 0
+        outcome_at — исход
+    end note
+
+    classDef activeState fill:#e8f1fb,stroke:#2f5d8a,color:#12263a
+    classDef outcomeState fill:#fdf3e2,stroke:#b5762a,color:#4a3210
+    class new,confirmed activeState
+    class canceled,checked_in,no_show outcomeState

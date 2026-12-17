@@ -1,0 +1,47 @@
+%% Диаграмма последовательностей: задача оператора и фиксация исхода. Стиль: docs/diagrams/STYLE.md
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial, sans-serif","fontSize":"13px","actorBkg":"#dbe9f6","actorBorder":"#2f5d8a","actorTextColor":"#12263a","actorLineColor":"#7a8794","signalColor":"#54657a","signalTextColor":"#1b2a3a","labelBoxBkgColor":"#e8f1fb","labelBoxBorderColor":"#2f5d8a","labelTextColor":"#12263a","loopTextColor":"#1b2a3a","noteBkgColor":"#fffbe6","noteBorderColor":"#c9b458","noteTextColor":"#4a3b00","activationBkgColor":"#eaf5ea","activationBorderColor":"#3f7d3f","sequenceNumberColor":"#ffffff"},"sequence":{"mirrorActors":false,"wrap":true,"width":165,"useMaxWidth":true}}}%%
+sequenceDiagram
+    actor Op as 👤 Оператор
+    participant UI as Панель<br/>panel/app.py
+    participant Sched as APScheduler<br/>_background_tick
+    participant Gen as Генератор<br/>src/generator.py
+    participant Task as Задачи<br/>src/tasks.py
+    participant DB as SQLite
+    actor G as 👤 Гость
+
+    Note over Sched,DB: Фоновый тик каждые 20 с реального времени
+    Sched->>Gen: generate_background(gen_batch)
+    Gen->>DB: INSERT bookings (status=new, cancel_after_hours)
+    Sched->>DB: score_pending() → POST /predict
+    Sched->>Gen: advance_bookings(hours = шаг × sim_speed)
+    Gen->>DB: отмены по расписанию: status=canceled, outcome_at,<br/>открытые задачи заявки → done/canceled
+
+    Note over Op,DB: Замкнутый контур: очередь задач
+    Op->>UI: «Сформировать задачи» / открыть очередь
+    UI->>Task: ensure_tasks(conn)
+    Task->>DB: SELECT new/confirmed с p_cancel IS NOT NULL
+    Task->>Task: call: p_cancel > high_risk<br/>reminder: p_cancel > medium_risk
+    Task->>DB: INSERT tasks (due_at в симулированном времени)
+    Task-->>UI: создано задач: N
+    UI-->>Op: очередь звонков и напоминаний
+    Op->>G: звонок или письмо по задаче
+    G-->>Op: подтвердил · отменил · не дозвонились
+    Op->>UI: «Закрыть задачу» с результатом
+    UI->>Task: close_task(task_id, result)
+    Task->>DB: UPDATE tasks status=done, result, done_at
+    opt result = canceled
+        Task->>DB: UPDATE bookings status=canceled, outcome_at, updated_at<br/>остальные открытые задачи заявки → done/canceled
+    end
+    opt result = confirmed
+        Task->>DB: UPDATE bookings status=confirmed (если new)
+    end
+    Task-->>UI: ok
+    opt Оператор фиксирует решение в карточке заявки
+        Op->>UI: «Зафиксировать решение» (Подтвердить / Запросить предоплату /<br/>Предложить невозвратный тариф / Отклонить) + флаг «Следовал рекомендации»
+        UI->>DB: UPDATE bookings SET admin_action, admin_followed, updated_at<br/>Подтвердить → status=confirmed · Отклонить → status=canceled, outcome_at
+    end
+    opt Оператор фиксирует исход в карточке заявки
+        Op->>UI: «Сохранить исход» (checked_in / canceled / no_show)
+        UI->>DB: UPDATE bookings SET status, outcome_at, updated_at
+        Note over DB: Заявка стала размеченным обучающим примером<br/>для контура дообучения
+    end

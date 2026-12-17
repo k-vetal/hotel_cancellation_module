@@ -1,0 +1,71 @@
+%% Диаграмма классов ML-слоя и сервисов (UML class). Стиль: docs/diagrams/STYLE.md
+%%{init: {"theme":"base","fontFamily":"Segoe UI, Arial, sans-serif","themeVariables":{"fontFamily":"Segoe UI, Arial, sans-serif","fontSize":"13px","primaryColor":"#eef4fb","primaryTextColor":"#1b2a3a","primaryBorderColor":"#2f5d8a","lineColor":"#54657a","secondaryColor":"#fdf3e2","tertiaryColor":"#eaf5ea","clusterBkg":"#f7fafc","clusterBorder":"#9db4c8"},"class":{"padding":12,"useMaxWidth":true}}}%%
+classDiagram
+    direction TB
+
+    class RetrainJob {
+        <<module src.retrain>>
+        -dict _JOBS
+        +collect_labeled() DataFrame
+        +load_baseline(path) DataFrame
+        +prepare_xy(df, feature_order, encoders, from_db) tuple
+        +_next_version() int
+        +_active_roc_auc() float
+        +start_retrain_async() str
+        +retrain_status(task_id) dict
+        +_retrain_job() dict
+    }
+
+    class TrainingPipeline {
+        <<module src.train>>
+        +list FEATURE_ORDER
+        +int RANDOM_STATE = 42
+        +dict MODEL_PARAMS
+        +clean_raw(df, resort_only) DataFrame
+        +build_features(df) tuple
+        +fit_encoders(X_train, X_test) tuple
+        +train_xgb(X_train, y_train) tuple
+        +evaluate(model, X_test, y_test) dict
+        +build_meta(...) dict
+        +save_artifacts(out_dir, ...) Path
+        +train_model(csv_path, out_dir, ...) dict
+    }
+
+    class CancellationPredictor {
+        <<module src.predictor>>
+        -XGBClassifier model
+        -dict encoders
+        -list feature_order
+        -dict meta
+        +engineer_features(booking) dict
+        +reload()
+        +predict(list~dict~) list~dict~
+        +top_factors_global(n) list~dict~
+        +top_factors_local(booking, n) list~dict~
+        -_to_frame(bookings) DataFrame
+    }
+
+    class ModelArtifacts {
+        <<package models/>>
+        +xgb_model.pkl
+        +label_encoders.pkl
+        +feature_columns.pkl
+        +model_meta.json
+    }
+
+    RetrainJob ..> TrainingPipeline : clean_raw(), FEATURE_ORDER
+    RetrainJob ..> CancellationPredictor : feature_order, encoders, engineer_features()
+    TrainingPipeline ..> ModelArtifacts : сохраняет 4 артефакта v1.0
+    CancellationPredictor o-- ModelArtifacts : joblib.load() в reload()
+
+    note for TrainingPipeline "XGBClassifier (xgboost), LabelEncoder (sklearn): fit энкодеров только на train, fallback classes_[0]"
+    note for CancellationPredictor "SHAP TreeExplainer — локальные факторы; reindex(feature_order, fill_value=0)"
+    note for ModelArtifacts "models/v{n}/ создаёт src.retrain; models/v1.0-backup_* — локальный бэкап (--out models --backup)"
+
+    classDef service fill:#eaf5ea,stroke:#3f7d3f,color:#1d3b1d
+    classDef artifact fill:#fdf3e2,stroke:#b5762a,color:#4a3210
+
+    class TrainingPipeline:::service
+    class RetrainJob:::service
+    class CancellationPredictor:::service
+    class ModelArtifacts:::artifact

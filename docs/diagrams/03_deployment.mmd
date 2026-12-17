@@ -1,0 +1,33 @@
+%% Диаграмма развёртывания (UML deployment). Стиль: docs/diagrams/STYLE.md
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial, sans-serif","fontSize":"14px","primaryColor":"#eef4fb","primaryTextColor":"#1b2a3a","primaryBorderColor":"#2f5d8a","lineColor":"#54657a","secondaryColor":"#fdf3e2","tertiaryColor":"#eaf5ea","clusterBkg":"#f7fafc","clusterBorder":"#9db4c8","edgeLabelBackground":"#ffffff"},"flowchart":{"curve":"linear","nodeSpacing":40,"rankSpacing":60,"padding":10,"useMaxWidth":true}}}%%
+flowchart TB
+    subgraph HOST["«device» Рабочая станция оператора (Windows / Linux, Python 3.11)"]
+        direction TB
+        Browser["🌐 Браузер<br/><i>«artifact» интерфейс панели</i>"]:::external
+        subgraph P2["«process» Streamlit :8501"]
+            Panel["panel/app.py<br/><i>UI + поток APScheduler</i>"]:::component
+        end
+        subgraph P1["«process» Uvicorn / FastAPI :8001"]
+            API["app/main.py + src/predictor.py<br/>+ src/retrain.py"]:::component
+        end
+        Launcher["⚙ run.py — лаунчер<br/><i>«process» запуск, health-check, остановка</i>"]:::service
+        subgraph FS["«device» Файловая система проекта"]
+            DB[("data/app.db")]:::storage
+            Models["models/"]:::storage
+            Logs["logs/ api.log · panel.log"]:::storage
+        end
+    end
+
+    Browser -->|"HTTP :8501"| Panel
+    Panel -->|"HTTP/REST :8001"| API
+    Panel -->|"SQLite (чтение / запись)"| DB
+    API -->|"SQLite: исходы, метрики"| DB
+    API -->|"joblib: текущая модель"| Models
+    Launcher -.->|"spawn + ожидание /health"| P1
+    Launcher -.->|"spawn + ожидание порта"| P2
+    Launcher -.->|"stdout → файлы"| Logs
+
+    classDef external fill:#f4f5f7,stroke:#7a8794,stroke-dasharray:5 4,color:#333333
+    classDef component fill:#e8f1fb,stroke:#2f5d8a,color:#12263a
+    classDef service fill:#eaf5ea,stroke:#3f7d3f,color:#1d3b1d
+    classDef storage fill:#fdf3e2,stroke:#b5762a,color:#4a3210

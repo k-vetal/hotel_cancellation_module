@@ -1,0 +1,32 @@
+%% Диаграмма состояний: жизненный цикл версии модели (UML state machine). Стиль: docs/diagrams/STYLE.md
+%%{init: {"theme":"base","fontFamily":"Segoe UI, Arial, sans-serif","themeVariables":{"fontFamily":"Segoe UI, Arial, sans-serif","fontSize":"14px","primaryColor":"#eef4fb","primaryTextColor":"#1b2a3a","primaryBorderColor":"#2f5d8a","lineColor":"#54657a","secondaryColor":"#fdf3e2","tertiaryColor":"#eaf5ea","noteBkgColor":"#fffbe6","noteBorderColor":"#c9b458","noteTextColor":"#4a3b00"},"flowchart":{"curve":"linear","nodeSpacing":40,"rankSpacing":55,"useMaxWidth":true}}}%%
+stateDiagram-v2
+    direction TB
+    [*] --> Active: src.train.py — обучение v1.0
+    state "Активная версия · models/ (v1.0)" as Active
+    state "Кандидат · models/v{n}" as Candidate
+    state "promoted · models/current (v{n})" as Promoted
+    state "rejected · архив models/v{n}" as Rejected
+
+    Active --> Candidate: POST /retrain — обучение на исходах + baseline
+    Candidate --> Promoted: ROC-AUC_new > ROC-AUC_active
+    Candidate --> Rejected: ROC-AUC_new ≤ ROC-AUC_active
+    Promoted --> Active: copytree v{n} → current, predictor.reload()
+
+    note right of Rejected
+        Отклонённая версия —
+        в архиве вместе с метриками
+    end note
+    note left of Promoted
+        Автоприятие версии:
+        model_versions.is_current=1
+        model_metrics.is_promoted=1
+    end note
+
+    classDef activeState fill:#e8f1fb,stroke:#2f5d8a,color:#12263a
+    classDef candidateState fill:#eaf5ea,stroke:#3f7d3f,color:#1d3b1d
+    classDef rejectedState fill:#fdf3e2,stroke:#b5762a,color:#4a3210
+    class Active activeState
+    class Candidate candidateState
+    class Promoted candidateState
+    class Rejected rejectedState

@@ -1,0 +1,45 @@
+%% Диаграмма прецедентов (UML use case). Стиль: docs/diagrams/STYLE.md
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial, sans-serif","fontSize":"14px","primaryColor":"#eef4fb","primaryTextColor":"#1b2a3a","primaryBorderColor":"#2f5d8a","lineColor":"#54657a","secondaryColor":"#fdf3e2","tertiaryColor":"#eaf5ea","clusterBkg":"#f7fafc","clusterBorder":"#9db4c8","edgeLabelBackground":"#ffffff"},"flowchart":{"curve":"linear","nodeSpacing":38,"rankSpacing":70,"padding":10,"useMaxWidth":true}}}%%
+flowchart LR
+    Admin["👤 Администратор<br/><i>оператор панели</i>"]:::actor
+    Timer["⏱ Планировщик<br/><i>системный актор</i>"]:::actor
+    ML["⚙ ML-сервис<br/><i>FastAPI :8001</i>"]:::external
+
+    subgraph SYS["Система: интеллектуальный модуль прогнозирования отмен (стенд «Ника»)"]
+        direction TB
+        UC1(["UC1 · Войти в панель оператора"])
+        UC2(["UC2 · Просмотреть сводку и подсказки"])
+        UC3(["UC3 · Создать демо-заявки"])
+        UC4(["UC4 · Рассчитать прогноз отмены"])
+        UC5(["UC5 · Получить SHAP-объяснение"])
+        UC6(["UC6 · Сформировать очередь задач"])
+        UC7(["UC7 · Зафиксировать решение и исход"])
+        UC8(["UC8 · Закрыть задачу с результатом"])
+        UC9(["UC9 · Оценить ожидаемую загрузку"])
+        UC10(["UC10 · Запустить дообучение"])
+        UC11(["UC11 · Сравнить ROC-AUC и продвинуть версию"])
+        UC12(["UC12 · Настроить пороги и параметры"])
+        UC13(["UC13 · Автоматически пополнять журнал<br/>и двигать симулированное время"])
+    end
+
+    Admin --- UC1
+    Admin --- UC2
+    Admin --- UC3
+    Admin --- UC4
+    Admin --- UC6
+    Admin --- UC7
+    Admin --- UC8
+    Admin --- UC9
+    Admin --- UC10
+    Admin --- UC12
+    Timer --- UC13
+    Timer -. "каждые 20 с: генерация → скоринг → время" .-> UC13
+    ML --- UC4
+    ML --- UC10
+    UC4 -. "«include»" .-> UC5
+    UC10 -. "«include»" .-> UC11
+
+    classDef actor fill:#dbe9f6,stroke:#2f5d8a,stroke-width:1.5px,color:#12263a
+    classDef usecase fill:#eef4fb,stroke:#3b6ea5,color:#1b2a3a
+    classDef external fill:#f4f5f7,stroke:#7a8794,stroke-dasharray:5 4,color:#333333
+    class UC1,UC2,UC3,UC4,UC5,UC6,UC7,UC8,UC9,UC10,UC11,UC12,UC13 usecase

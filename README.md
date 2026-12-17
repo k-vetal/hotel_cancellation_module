@@ -74,6 +74,11 @@ curl -X POST http://127.0.0.1:8001/predict -H "Content-Type: application/json" -
 каждой кнопке и цифре, FAQ) — в файле [`docs/operator_guide.md`](docs/operator_guide.md).
 Сценарий защиты ВКР на 5 минут (речь, слайды, ответы на вопросы, план Б) —
 в файле [`docs/defense_5min.md`](docs/defense_5min.md).
+Техническое описание комплекса (архитектура, структура проекта и назначение файлов,
+проектирование, реализация, тестирование, 14 диаграмм UML/Mermaid в едином стиле) —
+в файле [`docs/technical_description.md`](docs/technical_description.md);
+исходники диаграмм — `docs/diagrams/*.mmd`, соглашения стиля — `docs/diagrams/STYLE.md`,
+готовые SVG — `docs/diagrams/rendered/`.
 
 Разделы (слева в сайдбаре, там же индикатор доступности ML-сервиса):
 

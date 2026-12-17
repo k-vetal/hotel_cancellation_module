@@ -1,0 +1,22 @@
+%% Схема замкнутого контура «прогноз → действие → исход → дообучение». Стиль: docs/diagrams/STYLE.md
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial, sans-serif","fontSize":"14px","primaryColor":"#eef4fb","primaryTextColor":"#1b2a3a","primaryBorderColor":"#2f5d8a","lineColor":"#54657a","secondaryColor":"#fdf3e2","tertiaryColor":"#eaf5ea","clusterBkg":"#f7fafc","clusterBorder":"#9db4c8","edgeLabelBackground":"#ffffff"},"flowchart":{"curve":"linear","nodeSpacing":40,"rankSpacing":50,"padding":10,"useMaxWidth":true}}}%%
+flowchart TB
+    Gen["① Генератор заявок · src/generator.py<br/><i>контур применения</i>"]:::component
+    Sc["② Скоринг по HTTP<br/>src/scoring.py → POST /predict<br/><i>контур применения</i>"]:::service
+    Rec["③ Рекомендация по уровню риска<br/>Высокий → звонок · Средний → напоминание<br/><i>контур применения</i>"]:::service
+    Task["④ Очередь задач · src/tasks.py<br/><i>контур применения</i>"]:::service
+    Out["⑤ Исход заявки<br/>canceled · checked_in · no_show<br/><i>контур обучения</i>"]:::storage
+    RJ["⑥ Дообучение · src/retrain.py<br/>исходы отеля + baseline<br/><i>контур обучения</i>"]:::service
+    MV["⑦ Приёмка версии<br/>ROC-AUC_new > ROC-AUC_active → models/current<br/><i>контур обучения</i>"]:::component
+
+    Gen -->|"20 признаков → батч"| Sc
+    Sc -->|"p_cancel, risk_level, SHAP"| Rec
+    Rec -->|"тип задачи по порогу риска"| Task
+    Task -->|"результат задачи<br/>или фиксация исхода"| Out
+    Out -->|"≥ 20 примеров с baseline<br/>≥ 100 без baseline"| RJ
+    RJ -->|"promoted"| MV
+    MV -.->|"reload(): новые прогнозы<br/>на следующем батче"| Sc
+
+    classDef component fill:#e8f1fb,stroke:#2f5d8a,color:#12263a
+    classDef service fill:#eaf5ea,stroke:#3f7d3f,color:#1d3b1d
+    classDef storage fill:#fdf3e2,stroke:#b5762a,color:#4a3210

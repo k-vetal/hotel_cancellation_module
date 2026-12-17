@@ -1,0 +1,103 @@
+%% ER-диаграмма физической модели данных SQLite (UML/ER). Стиль: docs/diagrams/STYLE.md
+%% Поля bookings объединены по группам «логических сущностей» для читаемости; в БД это одна таблица.
+%%{init: {"theme":"base","fontFamily":"Segoe UI, Arial, sans-serif","themeVariables":{"fontFamily":"Segoe UI, Arial, sans-serif","fontSize":"13px","primaryColor":"#eef4fb","primaryTextColor":"#1b2a3a","primaryBorderColor":"#2f5d8a","lineColor":"#54657a","secondaryColor":"#fdf3e2","tertiaryColor":"#eaf5ea","clusterBkg":"#f7fafc","clusterBorder":"#9db4c8"},"er":{"entityPadding":12,"minEntityWidth":150,"fontSize":12,"useMaxWidth":true}}}%%
+erDiagram
+    BOOKINGS ||--o{ TASKS : "1 : N  booking_id"
+    BOOKINGS ||--o{ PREDICTIONS : "1 : N  booking_id"
+    MODEL_VERSIONS ||--o{ MODEL_METRICS : "version"
+
+    BOOKINGS {
+        INTEGER id PK
+        TEXT booking_code UK "SYN-00001"
+        TEXT channel "Сайт отеля, Островок, ..."
+        TEXT guest_name
+        TEXT room_category "категория «Ники»"
+        TEXT room_no
+        TEXT arrival_date
+        TEXT departure_date
+        INTEGER nights
+        INTEGER adults
+        INTEGER children
+        INTEGER babies
+        REAL adr "в усл. ед. датасета"
+        TEXT deposit_type "No Deposit / Non Refund"
+        TEXT market_segment
+        TEXT distribution_channel
+        TEXT country
+        TEXT reserved_room_type
+        INTEGER special_requests
+        INTEGER is_repeated_guest
+        INTEGER previous_cancellations
+        INTEGER booking_changes
+        INTEGER parking_spaces
+        INTEGER lead_time
+        TEXT hotel
+        INTEGER stays_in_weekend_nights
+        INTEGER stays_in_week_nights
+        TEXT customer_type
+        TEXT agent
+        TEXT status "new / confirmed / canceled / checked_in / no_show"
+        REAL p_cancel "прогноз вероятности"
+        TEXT risk_level "Низкий / Средний / Высокий"
+        TEXT model_version
+        TEXT risk_factors "JSON: SHAP-факторы"
+        TEXT recommendation
+        TEXT admin_action "решение администратора"
+        INTEGER admin_followed "следовал рекомендации (0/1)"
+        REAL cancel_after_hours "плановая отмена (сим. часы)"
+        TEXT created_at
+        TEXT updated_at
+        TEXT outcome_at "момент исхода"
+    }
+
+    TASKS {
+        INTEGER id PK
+        INTEGER booking_id FK
+        TEXT task_type "call / reminder / offer_nonrefund"
+        TEXT due_at "симулированное время"
+        TEXT status "open / done"
+        TEXT result "confirmed / canceled / no_answer"
+        TEXT created_at
+        TEXT done_at
+    }
+
+    PREDICTIONS {
+        INTEGER id PK
+        INTEGER booking_id FK
+        REAL p_cancel
+        TEXT risk_level
+        TEXT model_version
+        TEXT risk_factors "JSON"
+        TEXT created_at
+    }
+
+    MODEL_VERSIONS {
+        INTEGER id PK
+        TEXT version "v1.0, v2, ..."
+        TEXT trained_at
+        INTEGER n_train
+        INTEGER n_new "новых примеров отеля"
+        TEXT metrics_json
+        INTEGER is_current "0/1"
+        TEXT path "models/v{n}"
+    }
+
+    MODEL_METRICS {
+        INTEGER id PK
+        TEXT week "ISO-неделя 2026-W50"
+        TEXT version
+        TEXT trained_at
+        REAL accuracy
+        REAL precision
+        REAL recall
+        REAL f1
+        REAL roc_auc
+        INTEGER n_examples
+        INTEGER is_promoted "0/1"
+        TEXT created_at
+    }
+
+    SETTINGS {
+        TEXT key PK "high_risk, medium_risk, ruble_rate, ..."
+        TEXT value "строка / JSON"
+    }

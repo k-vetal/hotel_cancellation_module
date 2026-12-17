@@ -1,0 +1,51 @@
+%% Диаграмма компонентов (UML component). Стиль: docs/diagrams/STYLE.md
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial, sans-serif","fontSize":"14px","primaryColor":"#eef4fb","primaryTextColor":"#1b2a3a","primaryBorderColor":"#2f5d8a","lineColor":"#54657a","secondaryColor":"#fdf3e2","tertiaryColor":"#eaf5ea","clusterBkg":"#f7fafc","clusterBorder":"#9db4c8","edgeLabelBackground":"#ffffff"},"flowchart":{"curve":"linear","nodeSpacing":40,"rankSpacing":60,"padding":10,"useMaxWidth":true}}}%%
+flowchart TB
+    Browser["🌐 Браузер оператора<br/><i>интерфейс Streamlit</i>"]:::external
+
+    subgraph PANEL["Панель оператора · Streamlit :8501"]
+        direction TB
+        UI["panel/app.py<br/><i>UI, сессия, авторизация bcrypt</i>"]:::component
+        Sched["APScheduler<br/><i>_background_tick, 20 с</i>"]:::component
+        Scoring["src/scoring.py<br/><i>HTTP-адаптер скоринга</i>"]:::component
+        Gen["src/generator.py<br/><i>генератор заявок и времени</i>"]:::component
+        Tasks["src/tasks.py<br/><i>очередь задач</i>"]:::component
+        DBmod["src/database.py<br/><i>SQLite-доступ, настройки, auth<br/>(вызывают UI, scoring, generator, tasks)</i>"]:::component
+    end
+
+    subgraph ML["ML-сервис · FastAPI :8001"]
+        direction TB
+        API["app/main.py<br/><i>REST: /predict, /retrain,<br/>/retrain/{id}, /model/info, /model/reload, /health</i>"]:::component
+        Pred["src/predictor.py<br/><i>CancellationPredictor, SHAP</i>"]:::service
+        Retrain["src/retrain.py<br/><i>RetrainJob, поток daemon</i>"]:::service
+    end
+
+    subgraph DATA["Хранилища и артефакты"]
+        direction TB
+        SQLite[("data/app.db<br/><i>SQLite</i>")]:::storage
+        Baseline["data/raw/hotel_bookings.csv<br/><i>baseline (опционально)</i>"]:::storage
+        Models["models/<br/><i>v1.0 · v{n}/ · current/<br/>model_meta.json</i>"]:::storage
+    end
+
+    Browser -->|"HTTP :8501"| UI
+    UI --> Scoring
+    UI --> Gen
+    UI --> Tasks
+    UI --> DBmod
+    Sched --> Gen
+    Sched --> Scoring
+    Scoring -->|"POST /predict"| API
+    UI -->|"POST /retrain · GET /retrain/{id}<br/>GET /model/info · POST /model/reload · GET /health"| API
+    API --> Pred
+    API --> Retrain
+    Retrain -->|"feature_order, encoders"| Pred
+    DBmod -->|"SQLite: bookings · tasks · settings · predictions"| SQLite
+    Retrain -->|"SQLite: исходы · model_versions · model_metrics"| SQLite
+    Retrain -->|"load_baseline + clean_raw"| Baseline
+    Retrain -->|"v{n}/ → current/"| Models
+    Pred -->|"joblib.load"| Models
+
+    classDef external fill:#f4f5f7,stroke:#7a8794,stroke-dasharray:5 4,color:#333333
+    classDef component fill:#e8f1fb,stroke:#2f5d8a,color:#12263a
+    classDef service fill:#eaf5ea,stroke:#3f7d3f,color:#1d3b1d
+    classDef storage fill:#fdf3e2,stroke:#b5762a,color:#4a3210

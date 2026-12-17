@@ -1,0 +1,30 @@
+%% Диаграмма деятельности: петля дообучения и приёмка версии (UML activity). Стиль: docs/diagrams/STYLE.md
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial, sans-serif","fontSize":"14px","primaryColor":"#eef4fb","primaryTextColor":"#1b2a3a","primaryBorderColor":"#2f5d8a","lineColor":"#54657a","secondaryColor":"#fdf3e2","tertiaryColor":"#eaf5ea","clusterBkg":"#f7fafc","clusterBorder":"#9db4c8","edgeLabelBackground":"#ffffff"},"flowchart":{"curve":"linear","nodeSpacing":42,"rankSpacing":50,"padding":10,"useMaxWidth":true}}}%%
+flowchart TB
+    Start((●)):::terminal --> A["collect_labeled()<br/>canceled / no_show → 1, checked_in → 0"]
+    A --> D1{"Размеченные<br/>исходы есть?"}
+    D1 -- "нет" --> S1(["skipped:<br/>петля дообучения пуста"]):::terminal
+    D1 -- "да" --> B["Минимум выборки:<br/>20 при наличии baseline, 100 без него"]
+    B --> D2{"n ≥ min_rows?"}
+    D2 -- "нет" --> S2(["skipped:<br/>мало размеченных исходов"]):::terminal
+    D2 -- "да" --> C["prepare_xy(): исходы отеля<br/>features_from_row + engineer_features<br/>reindex(feature_order) + LabelEncoder"]
+    C --> D3{"baseline CSV<br/>найден?"}
+    D3 -- "да" --> E["load_baseline() + clean_raw()<br/>concat(X_base, X_hotel)<br/>веса: baseline 1.0 · отель min(5, n_hotel / 200)"]
+    D3 -- "нет" --> F["X = X_hotel, y = y_hotel, w = 1.0"]
+    E --> D4{"В каждом классе<br/>≥ 3 примеров?"}
+    F --> D4
+    D4 -- "нет" --> S3(["skipped:<br/>мало примеров класса"]):::terminal
+    D4 -- "да" --> G["train_test_split(test_size=0.2,<br/>stratify=y, random_state=42)"]
+    G --> H["XGBClassifier(n_estimators=100, max_depth=5,<br/>scale_pos_weight = n_neg/n_pos, random_state=42)<br/>fit(X_train, y_train, sample_weight=w_train)"]
+    H --> I["Метрики на тесте (threshold 0.5):<br/>accuracy · precision · recall · f1 · roc_auc"]
+    I --> J["Аудит-след: models/v{n}/<br/>xgb_model.pkl · label_encoders.pkl<br/>feature_columns.pkl · model_meta.json"]
+    J --> D5{"ROC-AUC_new ><br/>ROC-AUC_active?"}
+    D5 -- "да" --> K["promoted: copytree v{n}/ → models/current/<br/>is_current = 1 · predictor.reload()"]
+    D5 -- "нет" --> L["rejected: версия остаётся в архиве<br/>активная модель не меняется"]
+    K --> M["INSERT model_versions, model_metrics<br/>_JOBS[task_id] = status + метрики"]
+    L --> M
+    M --> End((◉)):::terminal
+
+    classDef decision fill:#fff8e1,stroke:#b58900,color:#3b2f00
+    classDef terminal fill:#eceff1,stroke:#54657a,color:#1b2a3a
+    class D1,D2,D3,D4,D5 decision

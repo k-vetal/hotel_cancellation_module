@@ -1,0 +1,135 @@
+%% Диаграмма классов предметной области (UML class). Стиль: docs/diagrams/STYLE.md
+%%{init: {"theme":"base","fontFamily":"Segoe UI, Arial, sans-serif","themeVariables":{"fontFamily":"Segoe UI, Arial, sans-serif","fontSize":"13px","primaryColor":"#eef4fb","primaryTextColor":"#1b2a3a","primaryBorderColor":"#2f5d8a","lineColor":"#54657a","secondaryColor":"#fdf3e2","tertiaryColor":"#eaf5ea","clusterBkg":"#f7fafc","clusterBorder":"#9db4c8"},"class":{"padding":12,"useMaxWidth":true}}}%%
+classDiagram
+    direction TB
+
+    class Booking {
+        +int id
+        +str booking_code
+        +str channel
+        +str guest_name
+        +str room_category
+        +str arrival_date
+        +int nights
+        +float adr
+        +int lead_time
+        +str deposit_type
+        +str status
+        +float p_cancel
+        +str risk_level
+        +str model_version
+        +json risk_factors
+        +str recommendation
+        +str admin_action
+        +bool admin_followed
+        +float cancel_after_hours
+        +str outcome_at
+    }
+
+    class Task {
+        +int id
+        +int booking_id
+        +str task_type
+        +str due_at
+        +str status
+        +str result
+        +str created_at
+        +str done_at
+        +close(result)
+    }
+
+    class PredictionRecord {
+        +int id
+        +int booking_id
+        +float p_cancel
+        +str risk_level
+        +str model_version
+        +json risk_factors
+        +str created_at
+    }
+
+    class ModelVersion {
+        +int id
+        +str version
+        +str trained_at
+        +int n_train
+        +int n_new
+        +json metrics_json
+        +bool is_current
+        +str path
+    }
+
+    class ModelMetric {
+        +int id
+        +str week
+        +str version
+        +str trained_at
+        +float accuracy
+        +float precision
+        +float recall
+        +float f1
+        +float roc_auc
+        +int n_examples
+        +bool is_promoted
+    }
+
+    class Setting {
+        +str key
+        +str value
+    }
+
+    class BookingStatus {
+        <<enumeration>>
+        new
+        confirmed
+        canceled
+        checked_in
+        no_show
+    }
+
+    class RiskLevel {
+        <<enumeration>>
+        Низкий
+        Средний
+        Высокий
+    }
+
+    class TaskType {
+        <<enumeration>>
+        call
+        reminder
+        offer_nonrefund
+    }
+
+    class TaskResult {
+        <<enumeration>>
+        confirmed
+        canceled
+        no_answer
+    }
+
+    Booking "1" --> "0..*" Task : содержит
+    Booking "1" --> "0..*" PredictionRecord : история пересчётов
+    Booking ..> BookingStatus : status
+    Booking ..> RiskLevel : risk_level
+    Task ..> TaskType : task_type
+    Task ..> TaskResult : result
+    ModelVersion "1" ..> "0..*" ModelMetric : version
+    Setting ..> Booking : пороги риска, курс, тарифы, каналы
+
+    classDef entity fill:#eef4fb,stroke:#2f5d8a,stroke-width:1.5px,color:#1b2a3a
+    classDef enum fill:#fdf3e2,stroke:#b5762a,color:#4a3210
+    classDef support fill:#f7fafc,stroke:#7a8794,color:#333333
+
+    class Booking:::entity
+    class Task:::entity
+    class PredictionRecord:::entity
+    class ModelVersion:::entity
+    class ModelMetric:::entity
+    class Setting:::support
+    class BookingStatus:::enum
+    class RiskLevel:::enum
+    class TaskType:::enum
+    class TaskResult:::enum
+
+    note for Booking "Полный состав полей (41 столбец) — в ER-диаграмме 12_er_model.mmd"

@@ -1,0 +1,52 @@
+%% Диаграмма последовательностей: асинхронное дообучение и продвижение версии. Стиль: docs/diagrams/STYLE.md
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial, sans-serif","fontSize":"13px","actorBkg":"#dbe9f6","actorBorder":"#2f5d8a","actorTextColor":"#12263a","actorLineColor":"#7a8794","signalColor":"#54657a","signalTextColor":"#1b2a3a","labelBoxBkgColor":"#e8f1fb","labelBoxBorderColor":"#2f5d8a","labelTextColor":"#12263a","loopTextColor":"#1b2a3a","noteBkgColor":"#fffbe6","noteBorderColor":"#c9b458","noteTextColor":"#4a3b00","activationBkgColor":"#eaf5ea","activationBorderColor":"#3f7d3f","sequenceNumberColor":"#ffffff"},"sequence":{"mirrorActors":false,"wrap":true,"width":170,"useMaxWidth":true}}}%%
+sequenceDiagram
+    actor Op as 👤 Оператор
+    participant UI as Панель<br/>panel/app.py
+    participant API as ML-сервис<br/>app/main.py
+    participant RJ as RetrainJob<br/>src/retrain.py
+    participant DB as SQLite
+    participant Base as Baseline CSV<br/>data/raw
+    participant Pred as Predictor<br/>src/predictor.py
+    participant FS as models/
+
+    Op->>UI: «Запустить дообучение»
+    UI->>API: POST /retrain
+    API->>RJ: start_retrain_async()
+    Note over RJ: поток daemon<br/>_JOBS[task_id] = {status: running, started_at}
+    API-->>UI: 200 {task_id, status: started}
+    loop Пока статус running (панель опрашивает задачу)
+        UI->>API: GET /retrain/{task_id}
+        API->>RJ: retrain_status(task_id)
+        RJ-->>API: {status: running, started_at}
+        API-->>UI: {task_id, status: running}
+    end
+    RJ->>DB: collect_labeled(): canceled/no_show → 1,<br/>checked_in → 0 (статусы с исходом)
+    RJ->>RJ: проверки: выборка не пуста,<br/>n ≥ 20 (есть baseline) или n ≥ 100,<br/>после смеси в каждом классе ≥ 3 примеров
+    alt Данных недостаточно
+        RJ->>RJ: _JOBS[task_id] = {status: skipped, reason}
+    else Данных достаточно
+        RJ->>Base: load_baseline() + clean_raw()
+        RJ->>Pred: feature_order, encoders (новый CancellationPredictor)
+        RJ->>RJ: prepare_xy(): engineer_features + reindex + LabelEncoder<br/>concat(X_base, X_hotel), веса: baseline 1.0,<br/>отель min(5, n_hotel / 200)
+        RJ->>RJ: train_test_split(0.2, stratify, random_state=42)<br/>XGBClassifier.fit(sample_weight)
+        RJ->>RJ: evaluate(): accuracy, precision, recall, f1, roc_auc
+        RJ->>FS: models/v{n}/: xgb_model.pkl, label_encoders.pkl,<br/>feature_columns.pkl, model_meta.json
+        RJ->>RJ: promoted = roc_auc_new > roc_auc_active
+        alt ROC-AUC выше активной версии
+            RJ->>FS: copytree v{n}/ → models/current/
+        else ROC-AUC не выше
+            Note over RJ,FS: rejected: версия остаётся в архиве,<br/>активная модель не меняется
+        end
+        RJ->>DB: INSERT model_versions и model_metrics
+        RJ->>RJ: _JOBS[task_id] = {status: promoted|rejected,<br/>version, metrics, previous_roc_auc, n_new, path}
+    end
+    Note over RJ: любое исключение → _JOBS[task_id] = {status: error, error}
+    UI->>API: GET /retrain/{task_id} (следующий опрос)
+    API->>RJ: retrain_status(task_id)
+    RJ-->>API: итоговый статус задачи
+    opt status = promoted
+        API->>Pred: reload() — models/current
+    end
+    API-->>UI: {task_id, status, version, metrics, previous_roc_auc}
+    UI-->>Op: «было → стало», вердикт promoted / rejected / skipped
