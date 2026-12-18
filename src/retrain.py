@@ -91,6 +91,14 @@ def _next_version() -> int:
     return max(numbers, default=0) + 1
 
 
+def _rel_path(path: Path) -> str:
+    """Путь относительно корня проекта (POSIX-вид) — запись в БД не зависит от машины."""
+    try:
+        return path.relative_to(ROOT).as_posix()
+    except ValueError:
+        return str(path)
+
+
 def _active_roc_auc() -> float | None:
     """ROC-AUC активной модели: models/current, иначе корневые артефакты models/."""
     for candidate in (MODELS_DIR / "current" / "model_meta.json",
@@ -230,7 +238,7 @@ def _retrain_job() -> dict:
             "INSERT INTO model_versions (version, trained_at, n_train, n_new, "
             "metrics_json, is_current, path) VALUES (?,?,?,?,?,?,?)",
             (meta["version"], meta["trained_at"], meta["n_train"], meta["n_new"],
-             json.dumps(metrics, ensure_ascii=False), int(promoted), str(vdir)))
+             json.dumps(metrics, ensure_ascii=False), int(promoted), _rel_path(vdir)))
         # точка графика качества по неделям
         conn.execute(
             "INSERT INTO model_metrics (week, version, trained_at, accuracy, precision, "
@@ -248,6 +256,6 @@ def _retrain_job() -> dict:
         "metrics": metrics,
         "previous_roc_auc": previous_auc,
         "n_new": meta["n_new"],
-        "path": str(vdir),
+        "path": _rel_path(vdir),
     }
 

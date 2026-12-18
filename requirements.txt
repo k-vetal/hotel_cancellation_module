@@ -1,13 +1,16 @@
-pandas>=2.0
-numpy>=1.24
-scikit-learn>=1.3
-xgboost>=2.0
-joblib>=1.3
-fastapi>=0.110
-uvicorn[standard]>=0.29
-streamlit>=1.32
-requests>=2.31
-bcrypt>=4.1
-apscheduler>=3.10
-pytest>=8.0
-shap>=0.44
+# Exact versions: reproducible active model and portable build (joblib artifacts of
+# XGBoost/sklearn are version-sensitive). Verified on Python 3.11.9 (Windows x64).
+# NOTE: keep this file ASCII-only: pip reads it using the OS locale (cp1251 on ru-Windows).
+# Development/test tools: requirements-dev.txt.
+pandas==3.1.2
+numpy==2.4.6
+scikit-learn==1.9.1
+xgboost==3.2.0
+joblib==1.6.0
+fastapi==0.168.0
+uvicorn[standard]==0.56.0
+streamlit==1.68.0
+requests==2.34.2
+bcrypt==5.1.0
+apscheduler==3.11.3
+shap==0.51.0

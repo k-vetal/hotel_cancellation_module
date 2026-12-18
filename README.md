@@ -23,7 +23,9 @@ py run.py
 | `py run.py --no-api` | только панель (если API уже запущен отдельно) |
 | `py run.py --no-panel` | только ML-сервис |
 | `py run.py --reinit` | пересоздать БД (старая сохраняется в `data/app.db.bak-*`) |
-| `py run.py --api-port 8011 --panel-port 8511` | запуск на других портах |
+| `py run.py --demo` | демо-режим: при отсутствии БД развернуть снимок `data/snapshots/demo_start.db` |
+| `py run.py --fresh` | перезалить БД из демо-снимка (старая — в `data/app.db.bak-*`); `--fresh --check` — сброс + диагностика |
+| `py run.py --api-port 8011 --panel-port 8511` | запуск на других портах (адрес API передаётся панели через `NIKA_API_URL`) |
 
 Логин: admin / admin123 (второй оператор — reception / reception123).
 Логи процессов: `logs/api.log`, `logs/panel.log`.
@@ -35,6 +37,21 @@ python scripts/init_db.py
 uvicorn app.main:app --port 8001        # терминал 1
 streamlit run panel/app.py              # терминал 2
 ```
+
+## Портативная демонстрация (защита ВКР)
+
+Для показа на чужом ПК без Python и интернета собирается автономная папка
+`dist/nika_demo` (Windows embeddable Python 3.11.9 + пакеты + проект + снимок БД):
+
+```powershell
+py scripts/make_demo_snapshot.py   # чистый снимок БД: 120 закрытых заявок (43 отмены, 77 заездов)
+py scripts/build_portable.py       # dist/nika_demo + dist/nika_demo.zip + SHA256
+```
+
+На целевом ПК: скопировать папку на локальный диск (например `C:\nika_demo`) и запустить
+`demo.bat` (демо-режим: разворачивает снимок, поднимает ML-сервис и панель); сброс состояния —
+`reset_demo.bat`. Состав поставки, проверка на чистой ВМ, чек-лист дня защиты и риски —
+в [`docs/portable_demo.md`](docs/portable_demo.md).
 
 ## Пример вызова API
 
@@ -74,6 +91,8 @@ curl -X POST http://127.0.0.1:8001/predict -H "Content-Type: application/json" -
 каждой кнопке и цифре, FAQ) — в файле [`docs/operator_guide.md`](docs/operator_guide.md).
 Сценарий защиты ВКР на 5 минут (речь, слайды, ответы на вопросы, план Б) —
 в файле [`docs/defense_5min.md`](docs/defense_5min.md).
+Портативная демо-сборка для показа на чужом ПК (состав, сборка, проверка, чек-лист) —
+в файле [`docs/portable_demo.md`](docs/portable_demo.md).
 Техническое описание комплекса (архитектура, структура проекта и назначение файлов,
 проектирование, реализация, тестирование, 14 диаграмм UML/Mermaid в едином стиле) —
 в файле [`docs/technical_description.md`](docs/technical_description.md);

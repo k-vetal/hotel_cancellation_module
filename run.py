@@ -6,6 +6,8 @@
     py run.py --check         # только диагностика окружения, данных и портов
     py run.py --no-panel      # только ML-сервис (для отладки API)
     py run.py --no-api        # только панель (если API уже запущен отдельно)
+    py run.py --demo          # демо-режим: при отсутствии БД развернуть демо-снимок
+    py run.py --fresh         # перезалить БД из демо-снимка (старая — в app.db.bak-*)
 
 Остановка — Ctrl+C: оба процесса завершаются вместе.
 """
@@ -35,6 +37,7 @@ REQUIRED_PACKAGES = {
 }
 OPTIONAL_PACKAGES = {"shap": "shap"}  # нужен для локальных SHAP-факторов
 MODEL_FILES = ("xgb_model.pkl", "label_encoders.pkl", "feature_columns.pkl")
+SNAPSHOT = ROOT / "data" / "snapshots" / "demo_start.db"  # чистый демо-снимок (scripts/make_demo_snapshot.py)
 
 
 # ----------------------------- вспомогательное -----------------------------
@@ -117,8 +120,9 @@ def _tail(path: Path, lines: int = 15) -> str:
 def _install_requirements() -> bool:
     """Ставит зависимости из requirements.txt (флаг --install)."""
     print("Устанавливаю зависимости: pip install -r requirements.txt …")
+    env = os.environ | {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
     result = subprocess.run([sys.executable, "-m", "pip", "install", "-r",
-                             str(ROOT / "requirements.txt")], cwd=ROOT)
+                             str(ROOT / "requirements.txt")], cwd=ROOT, env=env)
     return result.returncode == 0
 
 
@@ -138,8 +142,36 @@ def _ensure_dependencies(auto_install: bool) -> bool:
     return False
 
 
-def _ensure_db(reinit: bool) -> bool:
-    """Инициализирует SQLite-базу; при --reinit делает резервную копию старой."""
+def _restore_snapshot(snapshot: Path | None = None, db_path: Path | None = None,
+                      backup: bool = True) -> bool:
+    """Разворачивает демо-снимок БД; текущую БД (если есть) сохраняет в app.db.bak-*."""
+    snapshot = SNAPSHOT if snapshot is None else Path(snapshot)
+    if db_path is None:
+        sys.path.insert(0, str(ROOT))
+        from src.database import DB_PATH
+        db_path = DB_PATH
+    db_path = Path(db_path)
+    if not snapshot.exists():
+        print(f"✗ Демо-снимок не найден: {snapshot}")
+        print("  Создайте его: py scripts/make_demo_snapshot.py")
+        return False
+    if backup and db_path.exists():
+        saved = db_path.with_name(f"{db_path.name}.bak-{datetime.now():%Y%m%d-%H%M%S}")
+        shutil.move(str(db_path), str(saved))
+        print(f"• Старая база сохранена: {saved.name}")
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(snapshot, db_path)
+    print(f"• База развёрнута из демо-снимка: {db_path.name} "
+          "(логины admin/admin123, reception/reception123)")
+    return True
+
+
+def _ensure_db(reinit: bool, demo: bool = False) -> bool:
+    """Инициализирует SQLite-базу; при --reinit делает резервную копию старой.
+
+    В демо-режиме (demo=True) при отсутствии БД разворачивается снимок
+    data/snapshots/demo_start.db (если он собран), иначе создаётся пустая база.
+    """
     sys.path.insert(0, str(ROOT))
     from src.database import DB_PATH, init_db
 
@@ -149,6 +181,11 @@ def _ensure_db(reinit: bool) -> bool:
         print(f"• Старая база сохранена: {backup.name}")
     if DB_PATH.exists():
         return True
+    if demo and SNAPSHOT.exists():
+        return _restore_snapshot(SNAPSHOT, DB_PATH, backup=False)
+    if demo:
+        print("! Демо-снимок не найден — создаю пустую БД "
+              "(снимок собирается: py scripts/make_demo_snapshot.py)")
     init_db()
     print(f"• База создана: {DB_PATH.relative_to(ROOT)} "
           "(логины admin/admin123, reception/reception123)")
@@ -170,7 +207,14 @@ def _start_api(port: int) -> tuple[subprocess.Popen, Path]:
     return proc, log_path
 
 
-def _start_panel(port: int) -> tuple[subprocess.Popen, Path]:
+def _panel_env(api_url: str) -> dict[str, str]:
+    """Окружение панели: UTF-8, без телеметрии, адрес ML-сервиса из --api-port."""
+    return os.environ | {"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1",
+                         "STREAMLIT_BROWSER_GATHER_USAGE_STATS": "false",
+                         "NIKA_API_URL": api_url}
+
+
+def _start_panel(port: int, api_url: str) -> tuple[subprocess.Popen, Path]:
     """Поднимает streamlit в отдельном процессе, лог — logs/panel.log."""
     log_path = LOGS / "panel.log"
     log = open(log_path, "a", encoding="utf-8")
@@ -179,9 +223,8 @@ def _start_panel(port: int) -> tuple[subprocess.Popen, Path]:
     cmd = [sys.executable, "-m", "streamlit", "run", str(ROOT / "panel" / "app.py"),
            "--server.address", "127.0.0.1", "--server.port", str(port),
            "--server.headless", "true", "--browser.gatherUsageStats", "false"]
-    env = os.environ | {"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1",
-                        "STREAMLIT_BROWSER_GATHER_USAGE_STATS": "false"}
-    proc = subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, env=env)
+    proc = subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
+                            env=_panel_env(api_url))
     proc._log_file = log  # type: ignore[attr-defined]
     return proc, log_path
 
@@ -314,6 +357,11 @@ def _parse_args(argv=None) -> argparse.Namespace:
                         help="установить зависимости из requirements.txt")
     parser.add_argument("--reinit", action="store_true",
                         help="пересоздать БД (старая сохраняется в data/app.db.bak-*)")
+    parser.add_argument("--demo", action="store_true",
+                        help="демо-режим: при отсутствии БД развернуть снимок "
+                             "data/snapshots/demo_start.db")
+    parser.add_argument("--fresh", action="store_true",
+                        help="перезалить БД из демо-снимка (старая сохраняется в data/app.db.bak-*)")
     return parser.parse_args(argv)
 
 
@@ -326,6 +374,9 @@ def main(argv=None) -> int:
 
     if not _ensure_dependencies(args.install):
         return 1
+    if args.fresh:
+        if not _restore_snapshot():
+            return 1
     if args.check:
         return run_check(args.api_port, args.panel_port)
     if args.no_api and args.no_panel:
@@ -333,7 +384,7 @@ def main(argv=None) -> int:
         print("  Примеры: py run.py --no-panel (только API), "
               "py run.py --no-api (только панель)")
         return 1
-    _ensure_db(args.reinit)
+    _ensure_db(args.reinit and not args.fresh, demo=args.demo)
 
     api_url = f"http://127.0.0.1:{args.api_port}"
     panel_url = f"http://127.0.0.1:{args.panel_port}"
@@ -379,7 +430,7 @@ def main(argv=None) -> int:
             return 1
         else:
             print(f"• Запускаю панель на :{args.panel_port} …")
-            panel_proc, panel_log = _start_panel(args.panel_port)
+            panel_proc, panel_log = _start_panel(args.panel_port, api_url)
             started.append(("панель", panel_proc))
             ready = _wait_for(lambda: _http_text(f"{panel_url}/_stcore/health") is not None,
                               timeout=90)

@@ -1,0 +1,4 @@
+# Development and test tools (includes runtime dependencies).
+# NOTE: keep this file ASCII-only: pip reads it using the OS locale.
+-r requirements.txt
+pytest==9.2.0

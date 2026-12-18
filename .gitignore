@@ -12,4 +12,8 @@ logs/
 *.err
 data/app.db.bak-*
 data/raw/
+data/snapshots/
 models_repro/
+portable/
+dist/
+dist_test/

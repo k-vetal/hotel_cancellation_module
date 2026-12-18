@@ -276,7 +276,8 @@ previous_cancellations, is_repeated_guest; итоговая доля отмен 
       (колонка `is_canceled` → `label`, очистка через src.train.clean_raw, ValueError без
       колонки-метки, None при отсутствии файла); регрессия — tests/test_retrain.py.
       Проверено на копии стенда: seed_history 120 → дообучение 16 с, v3 ROC-AUC 0.9406
-      < 0.9421 → rejected, активна v1.0. Полный прогон pytest — 19 passed.
+      < 0.9421 → rejected, активна v1.0. Полный прогон pytest — 19 passed (на момент
+      проверки; актуальное число тестов — 27 passed, см. запись о портативной сборке).
 - [x] Сценарий защиты ВКР на 5 минут: docs/defense_5min.md (хронометраж, дословная речь,
       9 слайдов, Q&A, план Б, шпаргалка цифр); ссылки — README и §7.7 operator_guide.
 - [x] Техническое описание docs/technical_description.md (структура и назначение файлов,
@@ -284,6 +285,22 @@ previous_cancellations, is_repeated_guest; итоговая доля отмен 
       + единый набор из 14 диаграмм UML/Mermaid: docs/diagrams/*.mmd, STYLE.md (тема,
       палитра, правила компоновки без пересечений), rendered/*.svg (встроены в описание);
       все .mmd проверены рендером @mermaid-js/mermaid-cli (exit 0). Ссылки — README.
+- [x] Портативная демо-сборка для защиты ВКР (Windows x64, без Python/интернета):
+      снимок БД scripts/make_demo_snapshot.py → data/snapshots/demo_start.db (120 закрытых
+      заявок: 43 отмены, 77 заездов; 0 задач/версий/прогнозов); run.py --demo/--fresh
+      (+ _restore_snapshot, _panel_env NIKA_API_URL — панель работает на --api-port 8011);
+      demo.bat / reset_demo.bat; requirements.txt с точными пинами + requirements-dev.txt
+      (pytest); retrain._rel_path — model_versions.path = models/v{n}; scripts/build_portable.py
+      (embeddable Python 3.11.9 + колёса в python/Lib/site-packages + белый список файлов +
+      zip/SHA256; флаги --dry-run, --no-install, --out, --skip-tests, --refresh-snapshot);
+      docs/portable_demo.md (состав, сборка, запуск, чек-лист чистой ВМ, риски, день защиты).
+      Плюс pytest.ini (testpaths=tests, pythonpath=. — иначе в портативной папке pytest
+      собирал site-packages и не видел src при встроенном Python с ._pth), requirements*.txt
+      только ASCII + дочернему pip PYTHONUTF8=1 (на ru-Windows cp1251 ломал чтение
+      комментариев). Проверено: снимок 76 КБ (43/77), pytest 27 passed (6 новых тестов:
+      test_launcher +4, test_retrain +1, test_portable +3), dist/nika_demo 734 МБ,
+      zip 287 МБ (SHA256 совпал); встроенный python: run.py --fresh --check OK,
+      pytest 27 passed, uvicorn /health v1.0 + /predict 0.9997 + 5 SHAP-факторов OK.
 
 ## 11. Правила кодирования для агента
 

@@ -63,3 +63,10 @@ def test_load_baseline_raises_without_target_column(tmp_path):
     pd.DataFrame([{"hotel": "Resort Hotel", "adr": 90.0}]).to_csv(csv_path, index=False)
     with pytest.raises(ValueError):
         R.load_baseline(csv_path)
+
+
+def test_rel_path_is_project_relative_posix():
+    """В model_versions.path пишется models/v{n} (POSIX) — БД не зависит от машины."""
+    assert R._rel_path(R.ROOT / "models" / "v3") == "models/v3"
+    outside = R.ROOT.parent / "elsewhere" / "v3"
+    assert R._rel_path(outside) == str(outside)

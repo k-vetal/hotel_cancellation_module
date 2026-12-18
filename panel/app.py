@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -30,7 +31,7 @@ from src.scoring import prediction_history, rescore_booking, score_pending
 from src.tasks import (TASK_RESULT_TITLES, TASK_RESULTS, TASK_TITLES, close_task,
                        ensure_tasks)
 
-API = "http://127.0.0.1:8001"
+API = os.environ.get("NIKA_API_URL", "http://127.0.0.1:8001")  # адрес задаёт run.py (--api-port)
 RISK_BADGE = {"Низкий": "🟢", "Средний": "🟡", "Высокий": "🔴"}
 ROOM_CAPACITY = 50  # номерной фонд «Ники»
 PAGES = ["Обзор", "Журнал заявок", "Очередь задач", "Ожидаемая загрузка",

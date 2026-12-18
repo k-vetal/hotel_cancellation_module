@@ -111,7 +111,8 @@
 ```text
 hotel_cancellation_module/
 ├── run.py, run.bat, run.sh        единая точка запуска (API + панель)
-├── requirements.txt, .gitignore   зависимости и исключения VCS
+├── demo.bat, reset_demo.bat       демо-режим (снимок БД) и сброс демо-состояния
+├── requirements.txt, requirements-dev.txt, .gitignore   зависимости (пины) и исключения VCS
 ├── README.md, CONTEXT.md          описание проекта и реестр решений
 ├── app/                           ML-сервис (FastAPI, порт 8001)
 │   └── main.py
@@ -120,27 +121,33 @@ hotel_cancellation_module/
 │   └── scoring.py   tasks.py      train.py
 ├── panel/                         панель оператора (Streamlit, порт 8501)
 │   └── app.py
-├── scripts/                       инициализация БД, демо-история, smoke-проверки
-├── tests/                         автотесты pytest (19 тестов)
+├── scripts/                       инициализация БД, демо-история, снимок, сборка, smoke-проверки
+├── tests/                         автотесты pytest (27 тестов)
 ├── notebooks/train_v1.ipynb       ноутбук обучения v1.0 (тот же конвейер)
-├── models/                        артефакты активной модели (4 файла)
+├── models/                        артефакты активной модели (4 файла), архив v{n}
 ├── data/                          app.db (runtime), raw/hotel_bookings.csv
-├── docs/                          operator_guide, defense_5min, это описание
+│   └── snapshots/                 demo_start.db — чистый снимок для --demo/--fresh
+├── docs/                          operator_guide, defense_5min, portable_demo, это описание
 │   └── diagrams/                  исходники .mmd, STYLE.md, rendered/*.svg
-└── logs/                          api.log, panel.log (runtime)
+├── logs/                          api.log, panel.log (runtime)
+└── portable/, dist/               кэш сборки и портативная поставка (в git не коммитятся)
 ```
 
 ### 3.1. Корень репозитория
 
 | Файл | Назначение |
 |---|---|
-| `run.py` | Лаунчер: разбор аргументов (`_parse_args`), проверка пакетов (`_missing_modules`, `--install`), диагностика (`run_check` для `--check`), инициализация БД с бэкапом (`_ensure_db`, `--reinit`), запуск uvicorn и streamlit (`_start_api`, `_start_panel`), ожидание `/health` и `/_stcore/health`, логи `logs/*.log`, открытие браузера, остановка процессов (`_stop`) по `Ctrl+C`. |
-| `run.bat` | Обёртка Windows: `chcp 65001`, проверка наличия `py`, запуск `py run.py %*`. |
+| `run.py` | Лаунчер: разбор аргументов (`_parse_args`), проверка пакетов (`_missing_modules`, `--install`), диагностика (`run_check` для `--check`), инициализация БД с бэкапом (`_ensure_db`, `--reinit`), демо-снимок (`_restore_snapshot`, `--demo`/`--fresh`), запуск uvicorn и streamlit (`_start_api`, `_start_panel`; панели передаётся `NIKA_API_URL` через `_panel_env`), ожидание `/health` и `/_stcore/health`, логи `logs/*.log`, открытие браузера, остановка процессов (`_stop`) по `Ctrl+C`. |
+| `run.bat` | Обёртка Windows для обычного запуска: `chcp 65001`, проверка наличия `py`, запуск `py run.py %*`. |
+| `demo.bat` | Обёртка демо-режима: выбирает встроенный `python\python.exe` (портативная сборка) или `py`, выставляет `PYTHONUTF8=1` и запускает `run.py --demo %*`. |
+| `reset_demo.bat` | Сброс демо-состояния: `run.py --fresh --check` (перезаливка `data/app.db` из снимка + диагностика). |
 | `run.sh` | Обёртка Linux/macOS: `exec python3 run.py "$@"`. |
-| `requirements.txt` | Зависимости: `pandas`, `numpy`, `scikit-learn`, `xgboost`, `joblib`, `fastapi`, `uvicorn[standard]`, `streamlit`, `requests`, `bcrypt`, `apscheduler`, `pytest`, `shap`. |
-| `.gitignore` | Исключения: `data/app.db`, `models/*.pkl`, `models/v*/`, `models/current/`, `data/raw/`, `logs/`, `*.log`, `models_repro/`, `__pycache__/`, `.venv/`, бэкапы БД. |
+| `requirements.txt` | Runtime-зависимости с точными версиями (пины для воспроизводимости модели и портативной сборки): `pandas==3.1.2`, `numpy==2.4.6`, `scikit-learn==1.9.1`, `xgboost==3.2.0`, `joblib==1.6.0`, `fastapi==0.168.0`, `uvicorn[standard]==0.56.0`, `streamlit==1.68.0`, `requests==2.34.2`, `bcrypt==5.1.0`, `apscheduler==3.11.3`, `shap==0.51.0`. |
+| `requirements-dev.txt` | Инструменты разработки и проверки: `-r requirements.txt` + `pytest==9.2.0`. |
+| `pytest.ini` | Конфигурация pytest: `testpaths = tests` и `pythonpath = .` (в портативной сборке pytest иначе собирал бы тесты из `python/Lib/site-packages`, а встроенный Python с `._pth` не добавляет корень в `sys.path`). |
+| `.gitignore` | Исключения: `data/app.db`, `data/snapshots/`, `models/*.pkl`, `models/v*/`, `models/current/`, `data/raw/`, `logs/`, `*.log`, `models_repro/`, `portable/`, `dist/`, `__pycache__/`, `.venv/`, бэкапы БД. |
 | `CONTEXT.md` | Единый источник правды: зафиксированные решения, контракт признаков, схема БД, API, статусы, правила разработки. |
-| `README.md` | Обзор, быстрый старт, таблица флагов `run.py`, эндпоинты, описание разделов панели, контур дообучения, воспроизводимое обучение. |
+| `README.md` | Обзор, быстрый старт, таблица флагов `run.py`, портативная демонстрация, эндпоинты, описание разделов панели, контур дообучения, воспроизводимое обучение. |
 
 ### 3.2. `app/` — ML-сервис
 
@@ -157,7 +164,7 @@ hotel_cancellation_module/
 | `src/database.py` | Схема SQLite (`bookings`, `tasks`, `model_versions`, `model_metrics`, `predictions`, `settings`), миграция недостающих колонок (`ALTER TABLE ... ADD COLUMN`), настройки по умолчанию (`DEFAULTS`, тарифы, каналы), bcrypt-пользователи (`admin`, `reception`), `connect`, `get_setting`/`set_setting`, `init_db`, симулированное время `simulated_now`/`advance_sim`, `iso_week`. |
 | `src/train.py` | Воспроизводимое обучение v1.0: `FEATURE_ORDER` (22 признака), `CATEGORICAL_COLUMNS` (8), `clean_raw` (удаление утечек и `company`, заполнение пропусков, инженерные признаки), `build_features`, `fit_encoders` (LabelEncoder только на train, fallback `classes_[0]`), `train_xgb`, `evaluate` (метрики из `y_test`, матрица ошибок), `build_meta`, `save_artifacts` (4 файла, бэкап старой модели), `load_and_prepare`, `train_model`, CLI (`--csv`, `--out`, `--resort-only`, `--test-size`, `--seed`, `--backup`, `--no-save`). |
 | `src/predictor.py` | `CancellationPredictor`: `reload()` (joblib-артефакты, `feature_order` из `feature_columns.pkl`, метаданные), `_to_frame()` (`engineer_features` → `reindex(feature_order, fill_value=0)` → LabelEncoder с заменой неизвестных категорий на `classes_[0]` и WARNING в лог), `predict()` (батч/одиночная заявка; пороги `HIGH_RISK=0.70`, `MED_RISK=0.30`), `top_factors_global()`, `top_factors_local()` (SHAP TreeExplainer, ленивая инициализация), `resolve_models_dir()` (`models/current`, иначе `models/`), публичная `engineer_features(booking)`. |
-| `src/retrain.py` | Контур дообучения: `collect_labeled()` (`canceled`/`no_show` → 1, `checked_in` → 0), `load_baseline()` (CSV Kaggle → колонка `label`, очистка `clean_raw`, `None` при отсутствии файла, `ValueError` без колонки-метки), `prepare_xy()`, `_next_version()`, `_active_roc_auc()`, `start_retrain_async()` (поток daemon, `_JOBS[task_id]`), `retrain_status()`, `_retrain_job()`: проверки объёма выборки → смесь с baseline и веса → стратифицированный сплит → XGBoost → метрики → публикация `models/v{n}/` → сравнение ROC-AUC → продвижение в `models/current` → записи в `model_versions` и `model_metrics`. |
+| `src/retrain.py` | Контур дообучения: `collect_labeled()` (`canceled`/`no_show` → 1, `checked_in` → 0), `load_baseline()` (CSV Kaggle → колонка `label`, очистка `clean_raw`, `None` при отсутствии файла, `ValueError` без колонки-метки), `prepare_xy()`, `_next_version()`, `_rel_path()` (относительный `models/v{n}` для БД), `_active_roc_auc()`, `start_retrain_async()` (поток daemon, `_JOBS[task_id]`), `retrain_status()`, `_retrain_job()`: проверки объёма выборки → смесь с baseline и веса → стратифицированный сплит → XGBoost → метрики → публикация `models/v{n}/` → сравнение ROC-AUC → продвижение в `models/current` → записи в `model_versions` и `model_metrics`. |
 | `src/scoring.py` | HTTP-адаптер скоринга: `features_from_row()` (маппинг колонок БД в имена датасета: `special_requests` → `total_of_special_requests`, `parking_spaces` → `required_car_parking_spaces`, `agent` → строка вида `240.0`), `_predict_batch()` (`POST /predict`, `RuntimeError` при недоступности сервиса), `risk_level_for()` (пороги из `settings`), `recommendation_for()`, `score_rows()`, `score_pending()` (заявки без прогноза, `write_history=False`), `rescore_booking()` (пересчёт с записью в `predictions`), `prediction_history()`. |
 
 | `src/tasks.py` | Очередь задач администратора: `TASK_TITLES`, `TASK_RESULTS`, `ensure_tasks()` (высокий риск → `call`, средний → `reminder`, дедупликация открытых задач; срок в симулированном времени: звонок через 24 ч, напоминание за 7 дней до заезда), `close_task()` (результат `canceled` переводит заявку в `canceled` с `outcome_at` и закрывает остальные её задачи; `confirmed` подтверждает заявку в статусе `new`). |
@@ -167,9 +174,11 @@ hotel_cancellation_module/
 
 | Файл | Назначение |
 |---|---|
-| `panel/app.py` | Демонстрационная панель оператора (Streamlit): bcrypt-авторизация и сессия; 7 разделов («Обзор», «Журнал заявок», «Очередь задач», «Ожидаемая загрузка», «Аналитика модели», «Генератор данных», «Настройки»); фоновый планировщик APScheduler; вызовы ML-сервиса через `api_call()`; отображение сумм в рублях через `settings.ruble_rate`. |
+| `panel/app.py` | Демонстрационная панель оператора (Streamlit): bcrypt-авторизация и сессия; 7 разделов («Обзор», «Журнал заявок», «Очередь задач», «Ожидаемая загрузка», «Аналитика модели», «Генератор данных», «Настройки»); фоновый планировщик APScheduler; вызовы ML-сервиса через `api_call()` (адрес — из `NIKA_API_URL`, по умолчанию `http://127.0.0.1:8001`); отображение сумм в рублях через `settings.ruble_rate`. |
 | `scripts/init_db.py` | Инициализация БД и настроек по умолчанию (`data/app.db`). |
 | `scripts/seed_history.py` | Наполнение истории закрытыми заявками (`checked_in`/`canceled` с датами в прошлых неделях) для демонстрации дообучения без baseline: `py scripts/seed_history.py 120`. |
+| `scripts/make_demo_snapshot.py` | Сборка чистого демо-снимка `data/snapshots/demo_start.db`: пустая БД (`init_db`) + `seed_history.py 120` (на время сборки переключается `database.DB_PATH`), проверка состава (120 заявок: 43 отмены, 77 заездов; задач/версий/прогнозов — 0). |
+| `scripts/build_portable.py` | Сборка портативной демо-версии (Windows x64): проверки и pytest, embeddable Python 3.11.9 (кэш `portable/cache`) + правка `python311._pth`, офлайн-колёса из `requirements-dev.txt` в `python/Lib/site-packages`, копирование проекта по белому списку, `ПРОЧТИ_МЕНЯ.txt`, zip + SHA256; флаги `--out`, `--embed-zip`, `--embed-sha256`, `--no-install`, `--no-zip`, `--skip-tests`, `--refresh-snapshot`, `--dry-run`. |
 | `scripts/export_from_notebook.py` | Устаревшая заготовка ячейки ноутбука для экспорта 4 артефактов; оставлена для совместимости (актуальный конвейер — `src/train.py`). |
 | `scripts/_check_env.py` | Диагностика окружения: версии пакетов и файлов → `env_report.txt`. |
 | `scripts/_db_state.py` | Снимок состояния БД: наличие baseline, число заявок, размеченных исходов, задач, версий модели, истории прогнозов. |
@@ -180,10 +189,11 @@ hotel_cancellation_module/
 | `scripts/_run_integration.py` | Интеграционный прогон: поднимает uvicorn при необходимости, проходит весь контур, пишет `integration.log`. |
 | `scripts/_panel_smoke.py` | Смоук-тест панели без браузера через `streamlit.testing.AppTest`: вход, обход всех разделов, проверка исключений. |
 
-| `tests/test_launcher.py` | 6 тестов `run.py`: порты и флаги по умолчанию/кастомные, определение свободного порта, HTTP-хелперы, статистика БД, ошибка «нечего запускать». |
+| `tests/test_launcher.py` | 10 тестов `run.py`: порты и флаги по умолчанию/кастомные, определение свободного порта, HTTP-хелперы, статистика БД, ошибка «нечего запускать»; флаги `--demo`/`--fresh`; `NIKA_API_URL` в окружении панели (`_panel_env`); `_restore_snapshot` копирует снимок с бэкапом старой БД и не срабатывает без снимка. |
 | `tests/test_predictor.py` | 4 теста боевой модели: детерминизм, неизвестная категория, отсутствующие поля, согласованность шкалы риска 0.70/0.30. |
 | `tests/test_train.py` | 6 тестов конвейера обучения: очистка и заполнение пропусков, фильтр `resort_only`, совпадение `FEATURE_ORDER` с артефактом, fit энкодеров только на train и fallback, расчёт метрик из `y_test`, сквозной прогон на синтетическом CSV. |
-| `tests/test_retrain.py` | 3 теста `load_baseline`: маппинг `is_canceled` → `label` и очистка, отсутствие файла → `None`, отсутствие колонки-метки → `ValueError`. |
+| `tests/test_retrain.py` | 4 теста `src/retrain.py`: `load_baseline` (маппинг `is_canceled` → `label` и очистка, отсутствие файла → `None`, отсутствие колонки-метки → `ValueError`); `_rel_path` пишет `models/v{n}` относительно корня проекта (POSIX). |
+| `tests/test_portable.py` | 2 теста сборщика: `python311._pth` включает `Lib\site-packages` и `import site`; фильтр `_is_version_dir` пропускает `v1`/`v12` и отсекает `v1.0-backup_*` и `current`. |
 | `notebooks/train_v1.ipynb` | Jupyter-ноутбук с тем же конвейером обучения v1.0 (при отсутствии CSV скачивает публичное зеркало TidyTuesday и проверяет md5). |
 
 ### 3.5. Данные и артефакты
@@ -195,8 +205,9 @@ hotel_cancellation_module/
 | `models/feature_columns.pkl` | Единственный источник истины о составе и порядке 22 признаков. |
 | `models/model_meta.json` | Метаданные: версия, дата, датасет и md5, сплит, параметры, метрики, матрица ошибок, топ-5 признаков, версии библиотек. |
 | `models/v{n}/`, `models/current/` | Версии дообучения и продвинутая версия; создаются `src/retrain.py` (в git не коммитятся). |
-| `models/v1.0-backup_*` | Локальный бэкап прежних артефактов при `py -m src.train --out models --backup`. |
+| `models/v1.0-backup_*` | Локальный бэкап прежних артефактов при `py -m src.train --out models --backup` (в портативную сборку не попадает). |
 | `data/app.db` | SQLite-база стенда (создаётся автоматически; в git не коммитится). |
+| `data/snapshots/demo_start.db` | Чистый демо-снимок БД (120 закрытых заявок прошлых недель, ~76 КБ); собирается `scripts/make_demo_snapshot.py`, разворачивается `--demo`/`--fresh`/`reset_demo.bat`; в git не коммитится. |
 | `data/raw/hotel_bookings.csv` | Baseline-датасет Kaggle «Hotel Booking Demand» (119 390 × 32, md5 `5bf588c5a949443e021fb7c847d31b27`); в репозиторий не коммитится. |
 | `docs/diagrams/*.mmd` | Исходники 14 диаграмм Mermaid + `STYLE.md`; `docs/diagrams/rendered/*.svg` — отрендеренные копии, встроенные в этот документ. |
 | `logs/api.log`, `logs/panel.log` | Логи процессов (создаются лаунчером). |
@@ -567,13 +578,20 @@ ML-сервису, `None` при недоступности), `show_table()` (н
 | `--no-api` / `--no-panel` | Запуск только панели или только ML-сервиса |
 | `--no-browser` | Не открывать браузер |
 | `--reinit` | Пересоздать БД; старая сохраняется как `data/app.db.bak-ГГГГММДД-ЧЧММСС` |
-| `--api-port N`, `--panel-port N` | Порты (по умолчанию 8001 и 8501) |
+| `--demo` | Демо-режим: при отсутствии БД развернуть снимок `data/snapshots/demo_start.db` (если снимка нет — обычная пустая БД с подсказкой) |
+| `--fresh` | Перезалить БД из демо-снимка с бэкапом старой; выполняется до `--check`, поэтому `--fresh --check` = сброс + диагностика (так работает `reset_demo.bat`) |
+| `--api-port N`, `--panel-port N` | Порты (по умолчанию 8001 и 8501); панель получает фактический адрес API через `NIKA_API_URL` |
 
 Лаунчер сам определяет, что сервис уже запущен (проверка `/health` и
 `/_stcore/health`), сообщает о занятом чужим приложением порте, при неудачном старте
 показывает последние строки `logs/api.log` / `logs/panel.log`, а по `Ctrl+C`
 останавливает дочерние процессы (terminate → kill). Если одновременно указаны
 `--no-api` и `--no-panel`, возвращается код 1 («запускать нечего»).
+Панель берёт адрес ML-сервиса из переменной окружения `NIKA_API_URL`
+(`panel/app.py`), которую `_panel_env` выставляет по фактическому `--api-port` —
+поэтому запуск на нестандартных портах не требует правки кода. В демо-режиме
+`--demo` (обёртка `demo.bat`) и сбросе `--fresh` (обёртка `reset_demo.bat`) используется
+заранее собранный снимок `data/snapshots/demo_start.db`.
 
 ### 5.7. Ключевые технические решения и устранённые дефекты
 
@@ -584,11 +602,14 @@ ML-сервису, `None` при недоступности), `show_table()` (н
 | Устойчивость инференса | Неизвестные категории заменяются на `classes_[0]` с WARNING в лог; отсутствующие поля заполняются нулями; батч-режим; одинаковые входы дают одинаковый ответ. | `test_unknown_category_no_crash`, `test_missing_fields_no_crash`, `test_determinism` |
 | Воспроизводимость v1.0 | Метрики считаются из `y_test` (не константы), LabelEncoder обучаются только на train, в `model_meta.json` сохраняются md5 датасета, сплит, параметры, матрица ошибок и версии библиотек. | `tests/test_train.py`, `models/model_meta.json` |
 | Замена активной модели | Старая невоспроизводимая v1.0 не содержала в энкодерах `reserved_room_type="B"` и `City Hotel` (~20 % синтетики скорилось как `A` с WARNING). Активная модель переобучена конвейером `py -m src.train --out models --backup`; прежние файлы — в локальном бэкапе `models/v1.0-backup_*`. | `model_meta.json`, `CONTEXT.md` |
-| `load_baseline()` | Дообучение с baseline-CSV падало: в CSV метка `is_canceled`, а не `label`. Добавлены маппинг в `label`, очистка `clean_raw`, `None` при отсутствии файла, `ValueError` без колонки-метки. | `tests/test_retrain.py` (3 теста) |
+| `load_baseline()` | Дообучение с baseline-CSV падало: в CSV метка `is_canceled`, а не `label`. Добавлены маппинг в `label`, очистка `clean_raw`, `None` при отсутствии файла, `ValueError` без колонки-метки. | `tests/test_retrain.py` (4 теста) |
 | Автоприятие версии | Новая версия публикуется в `models/current` только при росте ROC-AUC; отклонённая остаётся в архиве с метриками (аудит-след). | `src/retrain.py`, прогон v3: 0.9406 < 0.9421 → `rejected` |
 | Шкала данных | Признаки генератора и модели — в условных единицах датасета (ADR 0–540); рубли — только отображение (`adr × nights × ruble_rate`), в модель курс не попадает. | `src/generator.py`, `panel/app.py`, `CONTEXT.md` |
 | Изоляция модуля | Панель не импортирует модель: только HTTP-вызовы; при недоступности ML-сервиса панель продолжает работать с БД и показывает предупреждения. | `src/scoring.py`, `panel/app.py` |
 | UI-согласованность | Русские подписи статусов/результатов/исходов, валидация порогов (средний < высокий), явные подтверждения сохранения, предупреждение о заявках без прогноза, сроки задач в симулированном времени, `commit()` после записи настроек. | `panel/app.py` |
+| Портативность путей и адресов | `model_versions.path` пишется относительно корня (`models/v{n}`, POSIX) — в таблице «Версии модели» нет абсолютных путей машины сборки; панель читает адрес API из `NIKA_API_URL`, который лаунчер заполняет по `--api-port`. | `tests/test_retrain.py`, `tests/test_launcher.py` |
+| Демо-снимок | Чистое воспроизводимое состояние стенда (`data/snapshots/demo_start.db`: 120 закрытых заявок, без задач/версий/прогнозов) разворачивается `--demo`/`--fresh`/`reset_demo.bat` и исключает дрейф состояния между репетицией и защитой. | `scripts/make_demo_snapshot.py`, `tests/test_launcher.py` |
+| Сборка на русской Windows | `requirements*.txt` — только ASCII, дочерний pip получает `PYTHONUTF8=1` (в локали cp1251 pip падал на UTF-8 комментариях); `pytest.ini` (`testpaths = tests`, `pythonpath = .`) — иначе pytest в портативной папке собирал бы `site-packages`, а встроенный Python с `._pth` не видит корень в `sys.path`. | `tests/test_portable.py`, сборка `dist/nika_demo` |
 
 ---
 
@@ -598,10 +619,11 @@ ML-сервису, `None` при недоступности), `show_table()` (н
 
 Применяется трёхуровневая проверка:
 
-1. **Модульные автотесты (pytest, 19 тестов)** — детерминированные, без запуска
+1. **Модульные автотесты (pytest, 27 тестов)** — детерминированные, без запуска
    сервисов: `run.py` импортируется по пути; предиктор тестируется на боевых
    артефактах `models/`; конвейер обучения — на синтетическом CSV в `tmp_path`;
-   `load_baseline` — на временных CSV.
+   `load_baseline` — на временных CSV; сборщик портативной версии — на чистых
+   хелперах (`._pth`, фильтр каталогов версий).
 2. **Смоук- и интеграционные скрипты** (`scripts/_*.py`) — проверки API по HTTP,
    панели через `streamlit.testing.AppTest` (без браузера), полного контура
    (генерация → скоринг → задачи → время → дообучение) и диагностики окружения/БД.
@@ -613,12 +635,13 @@ ML-сервису, `None` при недоступности), `show_table()` (н
 
 | Файл | Кол-во | Проверяемые свойства |
 |---|---|---|
-| `tests/test_launcher.py` | 6 | порты 8001/8501 и флаги по умолчанию; кастомные порты и `--no-panel`/`--no-browser`; `_port_open` различает свободный/закрытый порт; `_http_json`/`_http_text` возвращают `None` на закрытом порту; `_db_stats` помечает счётчики (пропуск, если БД ещё нет); `main(["--no-api","--no-panel"])` возвращает 1. |
+| `tests/test_launcher.py` | 10 | порты 8001/8501 и флаги по умолчанию; кастомные порты и `--no-panel`/`--no-browser`; `_port_open` различает свободный/закрытый порт; `_http_json`/`_http_text` возвращают `None` на закрытом порту; `_db_stats` помечает счётчики (пропуск, если БД ещё нет); `main(["--no-api","--no-panel"])` возвращает 1; флаги `--demo`/`--fresh`; `_panel_env` передаёт `NIKA_API_URL`; `_restore_snapshot` копирует снимок, сохраняя старую БД в `app.db.bak-*`, и возвращает `False` без снимка. |
 | `tests/test_predictor.py` | 4 | детерминизм (`predict` дважды даёт одинаковую вероятность); неизвестная категория (`deposit_type="UnknownDeposit"`) не ломает прогноз; отсутствие большинства полей не ломает прогноз; согласованность `risk_level` с `HIGH_RISK`/`MED_RISK`. |
-| `tests/test_retrain.py` | 3 | `load_baseline` преобразует `is_canceled` → `label`, удаляет утечки и `company`, заполняет пропуски (`children` → 0, `country` → PRT, `agent` → `'0'`/`'240.0'`) и считает `total_guests`/`total_nights`; отсутствующий файл → `None`; CSV без колонки-метки → `ValueError`. |
+| `tests/test_retrain.py` | 4 | `load_baseline` преобразует `is_canceled` → `label`, удаляет утечки и `company`, заполняет пропуски (`children` → 0, `country` → PRT, `agent` → `'0'`/`'240.0'`) и считает `total_guests`/`total_nights`; отсутствующий файл → `None`; CSV без колонки-метки → `ValueError`; `_rel_path` даёт `models/v3` для пути в проекте и абсолютный путь вне корня. |
 | `tests/test_train.py` | 6 | `clean_raw` удаляет утечки и `company`, заполняет пропуски, считает инженерные признаки; `resort_only` фильтрует отели; `FEATURE_ORDER == list(feature_columns.pkl)` боевых артефактов; `fit_encoders` обучается только на train и кодирует незнакомую категорию теста как `classes_[0]`; `evaluate` считает метрики из `y_test` (на заглушке: accuracy/precision/recall/f1 = 0.5, ROC-AUC = 0.75, матрица 1-1-1-1); сквозной `train_model` на синтетическом CSV (60 строк): md5, сплит 48/12, параметры, диапазон метрик, наличие 4 артефактов и сохранённый `FEATURE_ORDER`. |
+| `tests/test_portable.py` | 3 | `_pth_lines` включает `python311.zip`, `.`, `Lib\site-packages`, `import site`; `_is_version_dir` принимает `v1`/`v12` и отсекает `v1.0-backup_*` и `current`; `requirements.txt`/`requirements-dev.txt` — только ASCII (pip читает их в локали ОС, на русской Windows это cp1251). |
 
-Итого: **19 тестов** (6 + 4 + 3 + 6). Запуск из корня проекта:
+Итого: **27 тестов** (10 + 4 + 4 + 6 + 3). Запуск из корня проекта:
 
 ```powershell
 py -m pytest -q
@@ -639,8 +662,8 @@ py -m pytest -q
 
 ### 6.4. Результаты проверок
 
-- `py -m pytest -q` — **19 passed** (все автотесты, включая тесты на боевых
-  артефактах и синтетическом CSV).
+- `py -m pytest -q` — **27 passed** (все автотесты, включая тесты на боевых
+  артефактах, синтетическом CSV и хелперах портативной сборки).
 - Проверочные прогоны стенда: наполнение истории 120 закрытыми заявками
   (`scripts/seed_history.py 120`) → дообучение ≈ 16 с, версия v3 получила ROC-AUC
   0.9406 < 0.9421 активной v1.0 → статус `rejected`, активная модель не изменилась
@@ -655,8 +678,11 @@ py -m pytest -q
 ## 7. Развёртывание и эксплуатация
 
 **Требования:** Python 3.11 (проверено на 3.11.9), пакеты из `requirements.txt`
-(pandas 3.1.2, scikit-learn 1.9.1, xgboost 3.2.0, fastapi, streamlit и др.);
-опционально `shap` для локальных SHAP-факторов. ОС: Windows / Linux / macOS.
+(точные версии: pandas 3.1.2, scikit-learn 1.9.1, xgboost 3.2.0, fastapi 0.168.0,
+streamlit 1.68.0, shap 0.51.0 и др.; `shap` нужен для локальных SHAP-факторов,
+без него сервис работает с глобальной важностью); `requirements-dev.txt` добавляет
+`pytest 9.2.0`. Пины версий обязательны для переносимой сборки: joblib-артефакты
+XGBoost/sklearn чувствительны к версиям библиотек. ОС: Windows / Linux / macOS.
 Для обучения базовой модели нужен `data/raw/hotel_bookings.csv` (или доступ в
 Интернет для зеркала TidyTuesday в ноутбуке).
 
@@ -691,7 +717,24 @@ streamlit run panel/app.py           # терминал 2
 
 **Демонстрация контура без baseline-датасета:** `py scripts/seed_history.py 120`
 (создаёт историю закрытых заявок за прошлые недели) → «Запустить дообучение».
-**Сброс стенда:** `py run.py --reinit` (старая БД — в `data/app.db.bak-*`).
+**Сброс стенда:** `py run.py --reinit` (пустая БД; старая — в `data/app.db.bak-*`)
+или `py run.py --fresh` (вернуть чистый демо-снимок: 120 закрытых заявок).
+
+**Портативная демонстрационная сборка (защита на чужом ПК).** Для показа на ПК
+без Python и интернета собирается автономная папка `dist/nika_demo`
+(Windows embeddable Python 3.11.9 + пакеты из `requirements-dev.txt` в
+`python/Lib/site-packages` + проект + модели + демо-снимок + baseline CSV;
+проверенная сборка — 734 МБ, пакеты 695 МБ, zip-архив ≈ 287 МБ):
+
+```powershell
+py scripts/make_demo_snapshot.py   # снимок БД: 120 закрытых заявок (43 отмены, 77 заездов), ~76 КБ
+py scripts/build_portable.py       # состав, embeddable Python, пакеты, zip + SHA256
+```
+
+На целевом ПК: скопировать `nika_demo` на локальный диск (`C:\nika_demo`),
+запустить `demo.bat` (демо-режим: разворачивает снимок, поднимает сервис и панель,
+открывает браузер) или `reset_demo.bat` (сброс к снимку). Полный состав поставки,
+проверка на чистой ВМ, ограничения и чек-лист дня защиты — в `docs/portable_demo.md`.
 
 **Эксплуатационные замечания:** процессы слушают только `127.0.0.1`; ML-сервис не
 имеет собственной аутентификации (рассчитан на локальный контур с панелью);
@@ -723,6 +766,10 @@ streamlit run panel/app.py           # терминал 2
    действий пользователей).
 7. **Инфраструктура.** Docker и MLflow сознательно не используются: версионирование
    выполнено каталогами `models/v{n}/` и `models/current/` с метаданными JSON.
+8. **Портативная сборка.** Автономная поставка для показа (`dist/nika_demo`) ориентирована
+   на Windows x64 (официальный embeddable Python 3.11.9, ~0.73 ГБ); для Linux/macOS нужна
+   отдельная сборка. Сама поставка в git не коммитится и пересобирается
+   `scripts/build_portable.py` (см. `docs/portable_demo.md`).
 
 **Направления развития:** контейнеризация (Docker Compose: API + панель + БД),
 вынос фоновых задач и дообучения в очередь (Celery/RQ) с сохранением статусов,
@@ -758,7 +805,7 @@ streamlit run panel/app.py           # терминал 2
 Команды проверки/перегенерации:
 
 ```powershell
-py -m pytest -q                                  # 19 passed
+py -m pytest -q                                  # 27 passed
 py run.py --check                                # диагностика окружения
 mmdc -i docs/diagrams/02_component.mmd -o docs/diagrams/rendered/02_component.svg -b white
 ```
